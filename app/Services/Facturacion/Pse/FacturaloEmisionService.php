@@ -139,6 +139,53 @@ class FacturaloEmisionService implements EmisorComprobante
     }
 
     /**
+     * Solicita la baja del comprobante; Facturalo elige RA o RC según el tipo.
+     *
+     * @return array{estado: string, documento_id: ?string, ticket: ?string, codigo: ?string, mensaje: string}
+     */
+    public function anular(
+        ConfiguracionEmpresa $configuracion,
+        string $entorno,
+        string $tipoDoc,
+        string $serie,
+        string $correlativo,
+        string $motivo,
+    ): array {
+        $token = $configuracion->tokenFacturalo($entorno)
+            ?? throw new FacturaloException('La empresa no tiene token de Facturalo para este entorno.');
+
+        $respuesta = $this->client->request('POST', 'documentos/anular', $token, [
+            'documento' => [
+                'tipoComprobante' => $tipoDoc,
+                'serie' => $serie,
+                'correlativo' => $correlativo,
+                'motivo' => $motivo,
+            ],
+        ]);
+
+        $data = is_array($respuesta['data'] ?? null) ? $respuesta['data'] : [];
+
+        return [
+            'estado' => strtoupper((string) ($data['estado'] ?? 'EN_PROCESO')),
+            'documento_id' => isset($data['documento']['id']) ? (string) $data['documento']['id'] : null,
+            'ticket' => isset($data['sunat']['ticket']) ? (string) $data['sunat']['ticket'] : null,
+            'codigo' => isset($data['sunat']['codigo']) ? (string) $data['sunat']['codigo'] : null,
+            'mensaje' => (string) ($data['sunat']['mensaje'] ?? $respuesta['message'] ?? ''),
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    public function consultarDocumento(ConfiguracionEmpresa $configuracion, string $entorno, string $documentoId): array
+    {
+        $token = $configuracion->tokenFacturalo($entorno)
+            ?? throw new FacturaloException('La empresa no tiene token de Facturalo para este entorno.');
+
+        $respuesta = $this->client->request('GET', 'documentos/'.rawurlencode($documentoId), $token);
+
+        return is_array($respuesta['data'] ?? null) ? $respuesta['data'] : [];
+    }
+
+    /**
      * @param  array<string, mixed>  $datos  Lo que calculó FacturacionService.
      * @return array<string, mixed>
      */

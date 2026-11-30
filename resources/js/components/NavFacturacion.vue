@@ -32,7 +32,16 @@ interface Opcion {
 }
 
 const grupos: { titulo: string | null; opciones: Opcion[] }[] = [
-    { titulo: null, opciones: [{ texto: 'Comprobantes', icono: Files }] },
+    {
+        titulo: null,
+        opciones: [
+            {
+                texto: 'Comprobantes',
+                icono: Files,
+                href: '/facturacion/comprobantes',
+            },
+        ],
+    },
     {
         titulo: 'Emitir',
         opciones: [
@@ -52,7 +61,10 @@ const grupos: { titulo: string | null; opciones: Opcion[] }[] = [
     <Collapsible
         as-child
         class="group/facturacion"
-        :default-open="isCurrentUrl('/facturacion/emitir')"
+        :default-open="
+            isCurrentUrl('/facturacion/comprobantes') ||
+            isCurrentUrl('/facturacion/emitir')
+        "
     >
         <SidebarMenuItem>
             <CollapsibleTrigger as-child>

@@ -102,6 +102,10 @@ Route::middleware([
 
             // ── Facturación: boletas y facturas (todos los roles) ────────────
             Route::prefix('facturacion')->name('facturacion.')->group(function (): void {
+                Route::get('comprobantes', [ComprobanteController::class, 'index'])->name('comprobantes.index');
+                Route::post('bajas/{voidedDocument}/consultar', [ComprobanteController::class, 'consultarBaja'])
+                    ->middleware('throttle:20,1')
+                    ->name('bajas.consultar');
                 Route::get('emitir', [EmisionController::class, 'index'])->name('emitir');
                 Route::get('clientes', [BusquedaEmisionController::class, 'clientes'])->name('clientes');
                 Route::get('productos', [BusquedaEmisionController::class, 'productos'])->name('productos');
@@ -118,6 +122,9 @@ Route::middleware([
                     Route::get('pdf', [ComprobanteController::class, 'pdf'])->name('pdf');
                     Route::get('xml', [ComprobanteController::class, 'xml'])->name('xml');
                     Route::get('cdr', [ComprobanteController::class, 'cdr'])->name('cdr');
+                    Route::post('anular', [ComprobanteController::class, 'anular'])
+                        ->middleware('throttle:20,1')
+                        ->name('anular');
                 });
             });
 

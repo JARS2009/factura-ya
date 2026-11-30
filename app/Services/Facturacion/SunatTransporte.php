@@ -9,7 +9,9 @@ use Greenter\Model\Response\BaseResult;
 use Greenter\Model\Sale\Invoice;
 use Greenter\Ws\Services\BillSender;
 use Greenter\Ws\Services\ConsultCdrService;
+use Greenter\Ws\Services\ExtService;
 use Greenter\Ws\Services\SoapClient;
+use Greenter\Ws\Services\SummarySender;
 use Greenter\Ws\Services\SunatEndpoints;
 use Greenter\Ws\Services\WsdlProvider;
 use SensitiveParameter;
@@ -46,6 +48,37 @@ class SunatTransporte
         $servicio->setClient($this->cliente(WsdlProvider::getConsultPath(), SunatEndpoints::FE_CONSULTA_CDR, $usuario, $clave));
 
         return $servicio->getStatusCdr($ruc, $comprobante->getTipoDoc(), $comprobante->getSerie(), (int) $comprobante->getCorrelativo());
+    }
+
+    /** Envía el XML firmado de una comunicación de baja o resumen (sendSummary). */
+    public function enviarResumen(
+        string $entorno,
+        string $usuario,
+        #[SensitiveParameter] string $clave,
+        string $nombreArchivo,
+        string $xmlFirmado,
+    ): ?BaseResult {
+        $endpoint = $entorno === ConfiguracionEmpresa::ENVIO_PRODUCCION ? SunatEndpoints::FE_PRODUCCION : SunatEndpoints::FE_BETA;
+
+        $sender = new SummarySender;
+        $sender->setClient($this->cliente(WsdlProvider::getBillPath(), $endpoint, $usuario, $clave));
+
+        return $sender->send($nombreArchivo, $xmlFirmado);
+    }
+
+    /** Consulta el estado de un ticket devuelto por sendSummary (getStatus). */
+    public function consultarTicket(
+        string $entorno,
+        string $usuario,
+        #[SensitiveParameter] string $clave,
+        string $ticket,
+    ): ?BaseResult {
+        $endpoint = $entorno === ConfiguracionEmpresa::ENVIO_PRODUCCION ? SunatEndpoints::FE_PRODUCCION : SunatEndpoints::FE_BETA;
+
+        $servicio = new ExtService;
+        $servicio->setClient($this->cliente(WsdlProvider::getBillPath(), $endpoint, $usuario, $clave));
+
+        return $servicio->getStatus($ticket);
     }
 
     private function cliente(string $wsdl, string $endpoint, string $usuario, #[SensitiveParameter] string $clave): SoapClient

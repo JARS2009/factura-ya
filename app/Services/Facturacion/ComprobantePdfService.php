@@ -64,6 +64,7 @@ class ComprobantePdfService
             'simbolo' => $comprobante->moneda === 'USD' ? 'US$' : 'S/',
             'enLetras' => $this->montoEnLetras((float) $comprobante->mto_imp_venta, $comprobante->moneda),
             'aviso' => $this->aviso($comprobante),
+            'hash' => $this->resolverHash($comprobante),
             'qr' => 'data:image/svg+xml;base64,'.base64_encode($this->qr($comprobante)),
             'logo' => $this->logo($empresa),
         ];
@@ -82,14 +83,33 @@ class ComprobantePdfService
             $comprobante->fecha_emision->format('Y-m-d'),
             $comprobante->cliente_tipo_documento,
             $comprobante->cliente_numero_documento,
-            $comprobante->hash,
+            $this->resolverHash($comprobante),
             '',
         ]);
+    }
+
+    private function resolverHash(Comprobante $comprobante): ?string
+    {
+        if ($comprobante->hash) {
+            return $comprobante->hash;
+        }
+
+        if (! $comprobante->xml_path || ! Storage::disk('local')->exists($comprobante->xml_path)) {
+            return null;
+        }
+
+        $xml = (string) Storage::disk('local')->get($comprobante->xml_path);
+        if (preg_match('/<(?:[a-zA-Z0-9_-]+:)?DigestValue>([^<]+)<\/(?:[a-zA-Z0-9_-]+:)?DigestValue>/', $xml, $m)) {
+            return trim($m[1]);
+        }
+
+        return null;
     }
 
     private function aviso(Comprobante $comprobante): ?string
     {
         return match (true) {
+            $comprobante->estado === Comprobante::ESTADO_ANULADO => 'ANULADO: COMPROBANTE DADO DE BAJA ANTE SUNAT',
             $comprobante->estado === Comprobante::ESTADO_RECHAZADO => 'RECHAZADO: SIN VALIDEZ TRIBUTARIA',
             $comprobante->entorno !== 'produccion' => 'COMPROBANTE DE PRUEBA: SIN VALOR TRIBUTARIO',
             $comprobante->estado === Comprobante::ESTADO_PENDIENTE => 'PENDIENTE DE CONFIRMACIÓN DE SUNAT',

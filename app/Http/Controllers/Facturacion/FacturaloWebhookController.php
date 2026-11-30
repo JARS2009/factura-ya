@@ -7,8 +7,10 @@ namespace App\Http\Controllers\Facturacion;
 use App\Http\Controllers\Controller;
 use App\Models\Comprobante;
 use App\Models\ConfiguracionEmpresa;
+use App\Models\VoidedDocument;
 use App\Services\Facturacion\FacturacionService;
 use App\Services\Facturacion\Pse\FacturaloEmisionService;
+use App\Services\Facturacion\VoidedService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -21,6 +23,7 @@ class FacturaloWebhookController extends Controller
     public function __construct(
         private readonly FacturacionService $facturacion,
         private readonly FacturaloEmisionService $pse,
+        private readonly VoidedService $voidedService,
     ) {}
 
     public function __invoke(Request $request, int $empresa, string $entorno): JsonResponse
@@ -43,7 +46,7 @@ class FacturaloWebhookController extends Controller
 
         $tipo = (string) ($evento['evento'] ?? '');
 
-        if (! in_array($tipo, ['documento.sunat.respuesta', 'documento.error'], true)) {
+        if (! in_array($tipo, ['documento.sunat.respuesta', 'documento.anulado', 'documento.error'], true)) {
             return response()->json(['received' => true]);
         }
 
@@ -52,6 +55,24 @@ class FacturaloWebhookController extends Controller
         if (! $comprobante) {
             // Pudo llegar antes de guardar la respuesta síncrona: Facturalo lo reintentará.
             return response()->json(['message' => 'Documento no encontrado.'], 404);
+        }
+
+        if ($tipo === 'documento.anulado') {
+            if (($evento['anulacion']['estado'] ?? null) === 'ANULADA') {
+                $baja = VoidedDocument::query()
+                    ->where('empresa_id', $empresa)
+                    ->where('facturalo_documento_id', $comprobante->facturalo_documento_id)
+                    ->latest('id')
+                    ->first();
+
+                if ($baja) {
+                    $this->voidedService->confirmarBajaPse($baja, $evento['anulacion']['ticket'] ?? null);
+                } else {
+                    $comprobante->update(['estado' => Comprobante::ESTADO_ANULADO]);
+                }
+            }
+
+            return response()->json(['received' => true]);
         }
 
         if ($comprobante->estado === Comprobante::ESTADO_PENDIENTE) {

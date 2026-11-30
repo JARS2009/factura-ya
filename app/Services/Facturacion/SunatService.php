@@ -10,6 +10,7 @@ use App\Models\Comprobante;
 use App\Models\ConfiguracionEmpresa;
 use App\Models\Empresa;
 use App\Models\Sucursal;
+use App\Models\VoidedDocument;
 use DateTime;
 use DOMDocument;
 use Greenter\Model\Client\Client;
@@ -27,6 +28,8 @@ use Greenter\Model\Sale\FormaPagos\FormaPagoCredito;
 use Greenter\Model\Sale\Invoice;
 use Greenter\Model\Sale\Legend;
 use Greenter\Model\Sale\SaleDetail;
+use Greenter\Model\Voided\Voided;
+use Greenter\Model\Voided\VoidedDetail as GreenterVoidedDetail;
 use Greenter\See;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Storage;
@@ -100,6 +103,40 @@ class SunatService implements EmisorComprobante
         $see->setCertificate($this->certificadoPem($configuracion));
 
         return (string) $see->getXmlSigned($invoice);
+    }
+
+    /** Arma la Comunicación de Baja (RA) de Greenter para un comprobante. */
+    public function construirBaja(
+        VoidedDocument $voidedDocument,
+        Comprobante $comprobante,
+        Empresa $empresa,
+        Sucursal $sucursal,
+    ): Voided {
+        $detalles = [];
+
+        foreach ($voidedDocument->details as $detail) {
+            $detalles[] = (new GreenterVoidedDetail)
+                ->setTipoDoc($detail->tipo_doc)
+                ->setSerie($detail->serie)
+                ->setCorrelativo((string) $detail->correlativo)
+                ->setDesMotivoBaja($this->limpiar($detail->motivo_baja));
+        }
+
+        return (new Voided)
+            ->setCorrelativo($voidedDocument->correlativo)
+            ->setFecGeneracion(new DateTime($comprobante->fecha_emision->format('Y-m-d')))
+            ->setFecComunicacion(new DateTime($voidedDocument->reference_date->format('Y-m-d')))
+            ->setCompany($this->construirEmisor($empresa, $sucursal))
+            ->setDetails($detalles);
+    }
+
+    /** XML firmado de la Comunicación de Baja, sin enviarla. */
+    public function firmarBaja(Voided $voided, ConfiguracionEmpresa $configuracion): string
+    {
+        $see = new See;
+        $see->setCertificate($this->certificadoPem($configuracion));
+
+        return (string) $see->getXmlSigned($voided);
     }
 
     /** @param array<string, mixed> $datos Lo que calculó FacturacionService. */

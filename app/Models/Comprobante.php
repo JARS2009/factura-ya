@@ -77,6 +77,8 @@ class Comprobante extends Model implements BelongsToSucursal
 
     public const ESTADO_RECHAZADO = 'rechazado';
 
+    public const ESTADO_ANULADO = 'anulado';
+
     public const FORMA_CONTADO = 'contado';
 
     public const FORMA_CREDITO = 'credito';
@@ -158,5 +160,11 @@ class Comprobante extends Model implements BelongsToSucursal
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class)->withTrashed();
+    }
+
+    /** @return HasMany<VoidedDetail, $this> */
+    public function voidedDetails(): HasMany
+    {
+        return $this->hasMany(VoidedDetail::class);
     }
 }

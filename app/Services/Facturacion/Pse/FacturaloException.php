@@ -16,4 +16,10 @@ class FacturaloException extends RuntimeException
     ) {
         parent::__construct($message, $status);
     }
+
+    /** True si el fallo pudo ocurrir después de que Facturalo registrara la operación. */
+    public function resultadoIncierto(): bool
+    {
+        return $this->status === 0 || $this->status === 429 || $this->status >= 500;
+    }
 }
