@@ -3,6 +3,7 @@
 namespace Tests\Feature\Tenant;
 
 use App\Models\ConfiguracionEmpresa;
+use App\Models\PlatformSetting;
 use App\Models\Sucursal;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\DB;
@@ -58,6 +59,18 @@ class FacturacionPseTest extends TenantTestCase
             ->assertSessionHasErrors('metodo_emision');
 
         $this->assertDatabaseMissing('configuracion_empresa', ['metodo_emision' => 'pse']);
+    }
+
+    public function test_the_account_token_saved_in_the_central_panel_registers_companies(): void
+    {
+        config(['services.facturalo.user_token' => null]);
+        PlatformSetting::query()->create(['key' => PlatformSetting::FACTURALO_TOKEN, 'value' => 'user_sk_del_panel']);
+        Http::fake(['*' => Http::response(['message' => 'No autorizado'], 401)]);
+
+        $this->get($this->ruta())->assertInertia(fn (Assert $page) => $page->where('pse.disponible', true));
+        $this->post($this->ruta('/pse/registrar'));
+
+        Http::assertSent(fn (Request $request) => $request->hasHeader('Authorization', 'user_sk_del_panel'));
     }
 
     public function test_registering_keeps_the_tokens_encrypted_and_out_of_the_page(): void

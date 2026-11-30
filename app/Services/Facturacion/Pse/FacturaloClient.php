@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services\Facturacion\Pse;
 
+use App\Models\PlatformSetting;
+use App\Services\Platform\PlatformSettingService;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
 
@@ -17,6 +19,8 @@ class FacturaloClient
 
     private const TIMEOUT_ALTA_PSE = 210;
 
+    public function __construct(private readonly PlatformSettingService $settings) {}
+
     /**
      * Petición con el token de la cuenta de la plataforma: gestiona empresas y el Alta PSE.
      *
@@ -28,7 +32,7 @@ class FacturaloClient
      */
     public function cuenta(string $method, string $path, ?array $body = null, int $timeout = self::TIMEOUT_DEFAULT): array
     {
-        $token = (string) config('services.facturalo.user_token');
+        $token = $this->settings->token(PlatformSetting::FACTURALO_TOKEN);
 
         if ($token === '') {
             throw new FacturaloException('El PSE aún no está habilitado en la plataforma. Contacta a tu proveedor.');

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services\Sunat;
 
+use App\Models\PlatformSetting;
+use App\Services\Platform\PlatformSettingService;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -12,12 +14,16 @@ class ApiPeruService
 {
     private string $baseUrl;
 
-    private string $token;
+    private ?string $token = null;
 
-    public function __construct()
+    public function __construct(private readonly PlatformSettingService $settings)
     {
         $this->baseUrl = rtrim((string) config('services.apiperu.url', 'https://apiperu.dev/api'), '/');
-        $this->token = (string) config('services.apiperu.token');
+    }
+
+    private function token(): string
+    {
+        return $this->token ??= $this->settings->token(PlatformSetting::APIPERU_TOKEN);
     }
 
     /**
@@ -36,15 +42,15 @@ class ApiPeruService
             ];
         }
 
-        if ($this->token === '') {
+        if ($this->token() === '') {
             return [
                 'success' => false,
-                'error' => 'La consulta de RUC no está configurada (falta APIPERU_TOKEN).',
+                'error' => 'La consulta de RUC no está configurada: falta el token de ApiPeru en la plataforma.',
             ];
         }
 
         try {
-            $response = Http::withToken($this->token)
+            $response = Http::withToken($this->token())
                 ->timeout(10)
                 ->post("{$this->baseUrl}/ruc", ['ruc' => $ruc]);
 
@@ -96,15 +102,15 @@ class ApiPeruService
             ];
         }
 
-        if ($this->token === '') {
+        if ($this->token() === '') {
             return [
                 'success' => false,
-                'error' => 'La consulta de DNI no está configurada (falta APIPERU_TOKEN).',
+                'error' => 'La consulta de DNI no está configurada: falta el token de ApiPeru en la plataforma.',
             ];
         }
 
         try {
-            $response = Http::withToken($this->token)
+            $response = Http::withToken($this->token())
                 ->timeout(10)
                 ->post("{$this->baseUrl}/dni", ['dni' => $dni]);
 
@@ -188,12 +194,12 @@ class ApiPeruService
      */
     private function consultar(string $ruta, array $cuerpo, string $noEncontrado): array
     {
-        if ($this->token === '') {
-            return ['success' => false, 'error' => 'La consulta no está configurada (falta APIPERU_TOKEN).'];
+        if ($this->token() === '') {
+            return ['success' => false, 'error' => 'La consulta no está configurada: falta el token de ApiPeru en la plataforma.'];
         }
 
         try {
-            $respuesta = Http::withToken($this->token)->acceptJson()->timeout(10)->post("{$this->baseUrl}/{$ruta}", $cuerpo);
+            $respuesta = Http::withToken($this->token())->acceptJson()->timeout(10)->post("{$this->baseUrl}/{$ruta}", $cuerpo);
         } catch (ConnectionException) {
             Log::warning('ApiPeru sin conexión', ['consulta' => $ruta]);
 

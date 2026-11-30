@@ -6,7 +6,9 @@ namespace App\Services\Facturacion\Pse;
 
 use App\Models\ConfiguracionEmpresa;
 use App\Models\Empresa;
+use App\Models\PlatformSetting;
 use App\Models\Sucursal;
+use App\Services\Platform\PlatformSettingService;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Collection;
@@ -20,7 +22,10 @@ class FacturaloRegistroService
     /** Margen sobre los 210 s de la API para considerar abandonada una solicitud. */
     private const MINUTOS_ALTA_ABANDONADA = 5;
 
-    public function __construct(private readonly FacturaloClient $client) {}
+    public function __construct(
+        private readonly FacturaloClient $client,
+        private readonly PlatformSettingService $settings,
+    ) {}
 
     /**
      * Estado que puede ver el navegador: nunca tokens ni secretos.
@@ -30,7 +35,7 @@ class FacturaloRegistroService
     public function estadoPublico(?ConfiguracionEmpresa $configuracion): array
     {
         return [
-            'disponible' => (string) config('services.facturalo.user_token') !== '',
+            'disponible' => $this->settings->token(PlatformSetting::FACTURALO_TOKEN) !== '',
             'registrada' => (bool) $configuracion?->facturalo_empresa_id,
             'estado' => $configuracion?->facturalo_pse_estado,
             'mensaje' => $configuracion?->facturalo_pse_mensaje,

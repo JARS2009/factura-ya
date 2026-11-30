@@ -35,6 +35,12 @@ const contexto = computed(() => page.props.contexto ?? null);
 // Panel central (administrador de la plataforma)
 const centralNavItems: NavItem[] = [
     { title: 'Clientes', href: '/admin/tenants', icon: Building2 },
+    {
+        title: 'Configuración',
+        href: '/admin/configuracion',
+        activeUrl: '/admin/configuracion',
+        icon: Settings,
+    },
 ];
 
 // Navegación principal del tenant

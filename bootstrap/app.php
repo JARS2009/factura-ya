@@ -55,6 +55,7 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withExceptions(function (Exceptions $exceptions): void {
         // Las claves de SUNAT nunca deben quedar en la sesión tras un error de validación.
         $exceptions->dontFlash(['sol_clave', 'certificado_password', 'client_secret', 'client_secret_gre']);
+        $exceptions->dontFlash(['facturalo_user_token', 'apiperu_token']);
 
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api/*') || ($request->expectsJson() && ! $request->header('X-Inertia')),

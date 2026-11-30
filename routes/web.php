@@ -1,7 +1,9 @@
 <?php
 
+use App\Http\Controllers\Admin\PlatformSettingController;
 use App\Http\Controllers\Admin\TenantController;
 use App\Http\Controllers\Admin\TenantUserController;
+use App\Models\PlatformSetting;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
@@ -33,6 +35,12 @@ Route::domain($adminDomain)->group(function (): void {
         Route::get('api/dni/{dni}', [TenantController::class, 'consultarDni'])
             ->middleware('throttle:30,1')
             ->name('api.dni');
+
+        Route::get('configuracion', [PlatformSettingController::class, 'edit'])->name('configuracion.edit');
+        Route::put('configuracion', [PlatformSettingController::class, 'update'])->name('configuracion.update');
+        Route::delete('configuracion/{clave}', [PlatformSettingController::class, 'destroy'])
+            ->whereIn('clave', PlatformSetting::CLAVES)
+            ->name('configuracion.destroy');
     });
 });
 

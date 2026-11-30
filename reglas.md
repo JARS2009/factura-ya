@@ -295,7 +295,10 @@ del Alta PSE no se guarda.
 
 ## 7. Consulta de DNI y RUC
 
-- Pasa siempre por `App\Services\Sunat\ApiPeruService` (token en `APIPERU_TOKEN`).
+- Pasa siempre por `App\Services\Sunat\ApiPeruService`.
+- Los tokens de la plataforma (ApiPeru y cuenta de Facturalo) se guardan en el panel central,
+  **Configuración**, y se leen solo con `PlatformSettingService::token()`; `APIPERU_TOKEN` y
+  `FACTURALO_USER_TOKEN` del `.env` son el respaldo. Van cifrados y nunca vuelven al navegador.
 - El navegador llama a `/api/dni/{dni}` y `/api/ruc/{ruc}`; el token no sale del servidor.
 - No desactivar la verificación TLS ni guardar en logs el documento o la respuesta.
 - La consulta solo autocompleta: el formulario debe poder llenarse a mano si la API falla.
@@ -346,6 +349,7 @@ Cada módulo con datos de sucursal debe cubrir:
 | User                 | Catálogo del tenant | —                   | `rol:super-admin`                                         |
 | Role                 | Catálogo del tenant | —                   | Sembrado, sin edición                                     |
 | Tenant               | Central             | —                   | Solo `admin.CENTRAL_DOMAIN`                               |
+| PlatformSetting      | Central             | —                   | Solo `admin.CENTRAL_DOMAIN`                               |
 | MetodoPago           | Catálogo del tenant | —                   | `rol:super-admin,administrador` (menú Configuración)      |
 | Producto             | Catálogo del tenant | —                   | `rol:super-admin,administrador` (menú Configuración)      |
 | Cliente              | Catálogo del tenant | —                   | `rol:super-admin,administrador` (menú Configuración)      |

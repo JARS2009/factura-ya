@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Tenant;
 
+use App\Models\PlatformSetting;
 use Illuminate\Support\Facades\Http;
 use Tests\TenantTestCase;
 
@@ -37,7 +38,18 @@ class DniLookupTest extends TenantTestCase
 
         $this->actingAs($this->usuario())
             ->getJson('/api/dni/45871236')
-            ->assertJson(['success' => false, 'error' => 'La consulta de DNI no está configurada (falta APIPERU_TOKEN).']);
+            ->assertJson(['success' => false, 'error' => 'La consulta de DNI no está configurada: falta el token de ApiPeru en la plataforma.']);
+    }
+
+    public function test_the_token_saved_in_the_central_panel_is_used_by_the_clients(): void
+    {
+        config(['services.apiperu.url' => 'https://apiperu.test/api', 'services.apiperu.token' => 'del-entorno']);
+        PlatformSetting::query()->create(['key' => PlatformSetting::APIPERU_TOKEN, 'value' => 'del-panel']);
+        Http::fake(['apiperu.test/api/dni' => Http::response(['success' => true, 'data' => []])]);
+
+        $this->actingAs($this->usuario())->getJson('/api/dni/45871236');
+
+        Http::assertSent(fn ($request) => $request->hasHeader('Authorization', 'Bearer del-panel'));
     }
 
     public function test_guests_cannot_query_dni_data(): void
