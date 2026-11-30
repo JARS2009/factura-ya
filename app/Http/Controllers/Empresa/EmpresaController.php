@@ -7,9 +7,13 @@ use App\Http\Requests\Empresa\StoreEmpresaRequest;
 use App\Http\Requests\Empresa\UpdateConfiguracionEmpresaRequest;
 use App\Http\Requests\Empresa\UpdateEmpresaLogoRequest;
 use App\Http\Requests\Empresa\UpdateEmpresaRequest;
+use App\Models\ConfiguracionEmpresa;
 use App\Models\Empresa;
 use App\Services\Context\ContextService;
 use App\Services\Empresa\EmpresaService;
+use App\Services\Facturacion\Pse\FacturaloException;
+use App\Services\Facturacion\Pse\FacturaloRegistroService;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -21,17 +25,20 @@ class EmpresaController extends Controller
     public function __construct(
         private readonly EmpresaService $empresaService,
         private readonly ContextService $contextService,
+        private readonly FacturaloRegistroService $facturalo,
     ) {}
 
-    public function index(Request $request): Response
+    /** Se trabaja siempre sobre la empresa activa: no hay listado, se abre su ficha. */
+    public function index(Request $request): RedirectResponse
     {
-        $user = $request->user();
-        $user->load('role');
+        // Conserva los mensajes de la acción que redirigió aquí.
+        $request->session()->reflash();
 
-        return Inertia::render('empresas/Index', [
-            'empresas' => $this->empresaService->listarPaginado($request, $user),
-            'filters' => $request->only('search'),
-        ]);
+        $empresa = Empresa::query()->find((int) $request->session()->get('empresa_activa_id'));
+
+        return $empresa
+            ? redirect()->route('empresas.show', $empresa)
+            : redirect()->route('context.select');
     }
 
     public function show(Request $request, Empresa $empresa): Response
@@ -58,6 +65,7 @@ class EmpresaController extends Controller
             'empresa' => $empresa,
             'sucursales' => $sucursales,
             'tab' => $tab,
+            'pse' => $this->facturalo->estadoPublico($empresa->configuracion),
         ]);
     }
 
@@ -140,6 +148,23 @@ class EmpresaController extends Controller
     public function updateConfiguracion(UpdateConfiguracionEmpresaRequest $request, Empresa $empresa): RedirectResponse
     {
         $validated = $request->validated();
+
+        // Al pasar a producción por PSE se habilita primero en Facturalo: si falla, no se guarda nada.
+        $configuracion = $empresa->configuracion;
+        $pasaAProduccionPse = $request->metodoResultante() === ConfiguracionEmpresa::METODO_PSE
+            && $validated['tipo_envio'] === 'produccion'
+            && ! ($configuracion?->usaPse() && $configuracion->tipo_envio === 'produccion');
+
+        if ($pasaAProduccionPse && $configuracion) {
+            try {
+                $this->facturalo->activarProduccion($configuracion);
+            } catch (FacturaloException|ConnectionException $e) {
+                $mensaje = $e instanceof FacturaloException ? $e->getMessage() : 'No se pudo conectar con Facturalo.';
+
+                return back()->withErrors(['metodo_emision' => $mensaje])->with('error', $mensaje);
+            }
+        }
+
         $empresaData = array_filter([
             'nombre' => $validated['nombre'] ?? null,
             'razon_social' => $validated['razon_social'] ?? null,

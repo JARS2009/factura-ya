@@ -36,7 +36,7 @@ import type { PaginatedResponse } from '@/types/models/user';
 defineOptions({
     layout: {
         breadcrumbs: [
-            { title: 'Panel', href: '/dashboard' },
+            { title: 'Dashboard', href: '/dashboard' },
             { title: 'Empresas', href: '/empresas' },
         ],
     },
@@ -45,6 +45,7 @@ defineOptions({
 const props = defineProps<{
     empresas: PaginatedResponse<Empresa>;
     filters: { search?: string };
+    cupo: { usados: number; maximo: number | null };
 }>();
 
 const search = ref(props.filters.search ?? '');
@@ -304,6 +305,10 @@ function goToPage(url: string | null) {
                     <p class="text-xs text-muted-foreground">
                         Administra las empresas, parámetros SUNAT y sedes
                         operativas.
+                        <span v-if="cupo.maximo !== null" class="font-semibold">
+                            {{ cupo.usados }} de {{ cupo.maximo }} empresas del
+                            plan.
+                        </span>
                     </p>
                 </div>
             </div>

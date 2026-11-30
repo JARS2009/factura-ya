@@ -2,6 +2,7 @@
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import {
     Building2,
+    CalendarClock,
     Check,
     CheckCircle2,
     ChevronDown,
@@ -22,6 +23,8 @@ import {
     XCircle,
 } from '@lucide/vue';
 import { ref, watch, computed } from 'vue';
+import TenantDocumentQuotaFields from '@/components/admin/TenantDocumentQuotaFields.vue';
+import TenantPlanFields from '@/components/admin/TenantPlanFields.vue';
 import InputError from '@/components/InputError.vue';
 import { Button } from '@/components/ui/button';
 import {
@@ -49,6 +52,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { aFecha, diasRestantes, hoy, sumarMeses } from '@/lib/vencimiento';
 import type { PaginatedResponse, Tenant } from '@/types/models/tenant';
 
 const props = defineProps<{
@@ -93,8 +97,32 @@ const form = useForm({
     admin_email: '',
     admin_password: '',
     admin_password_confirmation: '',
+    expires_at: sumarMeses(hoy(), 1),
+    max_users: 5 as number | string,
+    max_companies: 1 as number | string,
+    document_plan: 'limited' as 'unlimited' | 'limited',
+    max_documents: 100 as number | string,
     is_active: true,
 });
+
+const estadoVencimiento = (fecha: string) => {
+    const dias = diasRestantes(fecha);
+
+    if (dias < 0) {
+        return { texto: 'Vencido', clase: 'text-destructive' };
+    }
+
+    const texto =
+        dias === 0 ? 'Vence hoy' : `Quedan ${dias} día${dias === 1 ? '' : 's'}`;
+
+    return {
+        texto,
+        clase:
+            dias <= 7
+                ? 'text-amber-600 dark:text-amber-400'
+                : 'text-muted-foreground',
+    };
+};
 
 /** El servidor exige minúsculas: se convierten mientras se escribe. */
 const escribirSubdominio = (event: Event): void => {
@@ -554,6 +582,37 @@ const eliminar = (tenant: Tenant): void => {
                                     </div>
                                 </div>
                             </section>
+
+                            <!-- Sección 3: Suscripción -->
+                            <section
+                                class="min-w-0 space-y-3 border-t border-border px-6 py-4 lg:col-span-2"
+                            >
+                                <div
+                                    class="flex items-center gap-2 border-b border-border pb-2"
+                                >
+                                    <CalendarClock
+                                        class="h-4 w-4 text-primary"
+                                    />
+                                    <h3
+                                        class="text-sm font-bold text-foreground"
+                                    >
+                                        3. Suscripción y Límites
+                                    </h3>
+                                </div>
+                                <TenantPlanFields
+                                    v-model:expires-at="form.expires_at"
+                                    v-model:max-users="form.max_users"
+                                    v-model:max-companies="form.max_companies"
+                                    :errors="form.errors"
+                                    :minimo="hoy()"
+                                    en-fila
+                                />
+                                <TenantDocumentQuotaFields
+                                    v-model:plan="form.document_plan"
+                                    v-model:maximo="form.max_documents"
+                                    :errors="form.errors"
+                                />
+                            </section>
                         </div>
 
                         <!-- Footer Fijo -->
@@ -725,6 +784,8 @@ const eliminar = (tenant: Tenant): void => {
                                     Subdominio / URL de Acceso
                                 </th>
                                 <th class="px-4 py-3">Estado</th>
+                                <th class="px-4 py-3">Vencimiento</th>
+                                <th class="px-4 py-3">Límites</th>
                                 <th class="px-4 py-3">Fecha de Creación</th>
                                 <th class="px-4 py-3 text-right">Acciones</th>
                             </tr>
@@ -792,6 +853,55 @@ const eliminar = (tenant: Tenant): void => {
                                                 : 'Inactivo'
                                         }}</span>
                                     </button>
+                                </td>
+                                <td class="px-4 py-3 text-xs whitespace-nowrap">
+                                    <template v-if="tenant.expires_at">
+                                        <div
+                                            class="font-semibold text-foreground"
+                                        >
+                                            {{
+                                                aFecha(
+                                                    tenant.expires_at,
+                                                ).toLocaleDateString('es-PE')
+                                            }}
+                                        </div>
+                                        <div
+                                            :class="
+                                                estadoVencimiento(
+                                                    tenant.expires_at,
+                                                ).clase
+                                            "
+                                        >
+                                            {{
+                                                estadoVencimiento(
+                                                    tenant.expires_at,
+                                                ).texto
+                                            }}
+                                        </div>
+                                    </template>
+                                    <span v-else class="text-muted-foreground"
+                                        >Sin vencimiento</span
+                                    >
+                                </td>
+                                <td
+                                    class="px-4 py-3 text-xs whitespace-nowrap text-muted-foreground"
+                                >
+                                    <div>
+                                        Usuarios:
+                                        {{ tenant.max_users ?? 'sin límite' }}
+                                    </div>
+                                    <div>
+                                        Empresas:
+                                        {{
+                                            tenant.max_companies ?? 'sin límite'
+                                        }}
+                                    </div>
+                                    <div>
+                                        Comprobantes:
+                                        {{
+                                            tenant.max_documents ?? 'ilimitados'
+                                        }}
+                                    </div>
                                 </td>
                                 <td
                                     class="px-4 py-3 text-xs text-muted-foreground"
@@ -861,7 +971,7 @@ const eliminar = (tenant: Tenant): void => {
 
                             <tr v-if="tenants.data.length === 0">
                                 <td
-                                    colspan="5"
+                                    colspan="7"
                                     class="px-4 py-8 text-center text-sm text-muted-foreground"
                                 >
                                     No se encontraron clientes registrados.

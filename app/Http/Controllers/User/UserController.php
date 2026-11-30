@@ -8,6 +8,7 @@ use App\Http\Requests\User\AssignSucursalesRequest;
 use App\Http\Requests\User\StoreUserRequest;
 use App\Http\Requests\User\UpdateUserRequest;
 use App\Models\User;
+use App\Services\Tenant\TenantPlanService;
 use App\Services\User\UserService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -21,7 +22,7 @@ class UserController extends Controller
         private readonly UserService $userService,
     ) {}
 
-    public function index(Request $request): Response
+    public function index(Request $request, TenantPlanService $planService): Response
     {
         return Inertia::render('users/Index', [
             'users' => $this->userService->listarPaginado($request),
@@ -29,6 +30,7 @@ class UserController extends Controller
             'empresas' => $this->userService->getEmpresas(),
             'filters' => $request->only('search', 'estado'),
             'conteos' => $this->userService->contarPorEstado(),
+            'cupo' => $planService->cupoUsuarios(tenant()),
         ]);
     }
 

@@ -5,10 +5,12 @@ import {
     LayoutGrid,
     ReceiptText,
     RefreshCw,
+    Settings,
     Store,
     Users,
 } from '@lucide/vue';
 import { computed } from 'vue';
+import NavFacturacion from '@/components/NavFacturacion.vue';
 import NavMain from '@/components/NavMain.vue';
 import NavUser from '@/components/NavUser.vue';
 import {
@@ -39,7 +41,7 @@ const centralNavItems: NavItem[] = [
 
 // Navegación principal del tenant
 const platformNavItems: NavItem[] = [
-    { title: 'Panel', href: '/dashboard', icon: LayoutGrid },
+    { title: 'Dashboard', href: '/dashboard', icon: LayoutGrid },
 ];
 
 // Administración del tenant. Las restricciones reales se validan en el servidor.
@@ -47,7 +49,21 @@ const adminNavItems = computed<NavItem[]>(() => {
     const items: NavItem[] = [];
 
     if (esSuperAdmin.value || esAdministrador.value) {
-        items.push({ title: 'Empresas', href: '/empresas', icon: Building2 });
+        // Se administra la empresa del contexto; para cambiarla está el botón «Sede».
+        const empresaId = contexto.value?.empresa_id;
+
+        items.push({
+            title: 'Empresa',
+            href: empresaId ? `/empresas/${empresaId}` : '/empresas',
+            activeUrl: '/empresas',
+            icon: Building2,
+        });
+        items.push({
+            title: 'Configuración',
+            href: '/configuracion',
+            activeUrl: '/configuracion',
+            icon: Settings,
+        });
     }
 
     if (esSuperAdmin.value) {
@@ -155,7 +171,9 @@ const homeUrl = computed(() =>
 
             <!-- Tenant Navigation -->
             <template v-else>
-                <NavMain :items="platformNavItems" title="Principal" />
+                <NavMain :items="platformNavItems" title="Principal">
+                    <NavFacturacion />
+                </NavMain>
                 <NavMain
                     v-if="adminNavItems.length > 0"
                     :items="adminNavItems"

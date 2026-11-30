@@ -14,6 +14,10 @@ final readonly class CreateTenantDTO
         public string $admin_name,
         public string $admin_email,
         public string $admin_password,
+        public string $expires_at,
+        public int $max_users,
+        public int $max_companies,
+        public ?int $max_documents,
         public bool $is_active = true,
     ) {}
 
@@ -30,6 +34,10 @@ final readonly class CreateTenantDTO
             admin_name: $data['admin_name'],
             admin_email: $data['admin_email'],
             admin_password: $data['admin_password'],
+            expires_at: $data['expires_at'],
+            max_users: (int) $data['max_users'],
+            max_companies: (int) $data['max_companies'],
+            max_documents: isset($data['max_documents']) ? (int) $data['max_documents'] : null,
             is_active: (bool) ($data['is_active'] ?? true),
         );
     }

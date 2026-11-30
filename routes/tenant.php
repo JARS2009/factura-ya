@@ -1,7 +1,18 @@
 <?php
 
+use App\Http\Controllers\Cliente\ClienteController;
+use App\Http\Controllers\Configuracion\ConfiguracionController;
 use App\Http\Controllers\Context\ContextController;
 use App\Http\Controllers\Empresa\EmpresaController;
+use App\Http\Controllers\Empresa\EmpresaPseController;
+use App\Http\Controllers\Facturacion\BusquedaEmisionController;
+use App\Http\Controllers\Facturacion\ComprobanteController;
+use App\Http\Controllers\Facturacion\EmisionCertificadoController;
+use App\Http\Controllers\Facturacion\EmisionController;
+use App\Http\Controllers\Facturacion\EmisionPseController;
+use App\Http\Controllers\Facturacion\FacturaloWebhookController;
+use App\Http\Controllers\MetodoPago\MetodoPagoController;
+use App\Http\Controllers\Producto\ProductoController;
 use App\Http\Controllers\Serie\SerieController;
 use App\Http\Controllers\Sucursal\SucursalController;
 use App\Http\Controllers\Tenant\DashboardController;
@@ -40,6 +51,13 @@ Route::middleware([
 
         return Storage::disk('public')->response($path, null, ['Cache-Control' => 'public, max-age=86400']);
     })->where('path', 'empresas/logos/[A-Za-z0-9._-]+')->name('tenant.media');
+
+    // Webhook de Facturalo: sin sesión de usuario, se valida con la firma HMAC.
+    Route::post('webhooks/facturalo/{empresa}/{entorno}', FacturaloWebhookController::class)
+        ->whereNumber('empresa')
+        ->whereIn('entorno', ['demo', 'prod'])
+        ->middleware('throttle:120,1')
+        ->name('webhooks.facturalo');
 
     Route::middleware(['auth', 'verified'])->group(function (): void {
 
@@ -82,6 +100,27 @@ Route::middleware([
 
             Route::get('dashboard', [DashboardController::class, 'index'])->name('dashboard');
 
+            // ── Facturación: boletas y facturas (todos los roles) ────────────
+            Route::prefix('facturacion')->name('facturacion.')->group(function (): void {
+                Route::get('emitir', [EmisionController::class, 'index'])->name('emitir');
+                Route::get('clientes', [BusquedaEmisionController::class, 'clientes'])->name('clientes');
+                Route::get('productos', [BusquedaEmisionController::class, 'productos'])->name('productos');
+
+                // Un camino por método de emisión; cada petición exige que sea el de la empresa.
+                foreach (['certificado' => EmisionCertificadoController::class, 'pse' => EmisionPseController::class] as $metodo => $controller) {
+                    Route::post("{$metodo}/comprobantes", [$controller, 'store'])->name("{$metodo}.store");
+                    Route::post("{$metodo}/comprobantes/{comprobante}/reintentar", [$controller, 'reintentar'])
+                        ->middleware(['sucursal.owns', 'throttle:20,1'])
+                        ->name("{$metodo}.reintentar");
+                }
+
+                Route::middleware('sucursal.owns')->prefix('comprobantes/{comprobante}')->name('comprobantes.')->group(function (): void {
+                    Route::get('pdf', [ComprobanteController::class, 'pdf'])->name('pdf');
+                    Route::get('xml', [ComprobanteController::class, 'xml'])->name('xml');
+                    Route::get('cdr', [ComprobanteController::class, 'cdr'])->name('cdr');
+                });
+            });
+
             // ── Empresas, sucursales y series ────────────────────────────────
             Route::middleware('rol:super-admin,administrador')->group(function (): void {
                 Route::get('empresas', [EmpresaController::class, 'index'])->name('empresas.index');
@@ -90,6 +129,12 @@ Route::middleware([
                     ->name('empresas.sucursales');
                 Route::post('empresas/{empresa}/update-logo', [EmpresaController::class, 'updateLogo'])
                     ->name('empresas.update-logo');
+                Route::post('empresas/{empresa}/pse/registrar', [EmpresaPseController::class, 'registrar'])
+                    ->middleware('throttle:10,1')
+                    ->name('empresas.pse.registrar');
+                Route::post('empresas/{empresa}/pse/alta', [EmpresaPseController::class, 'alta'])
+                    ->middleware('throttle:5,1')
+                    ->name('empresas.pse.alta');
 
                 Route::post('sucursales/{sucursal}/toggle-activo', [SucursalController::class, 'toggleActivo'])
                     ->name('sucursales.toggle-activo');
@@ -108,6 +153,22 @@ Route::middleware([
             });
 
             // ── Usuarios ─────────────────────────────────────────────────────
+            Route::middleware('rol:super-admin,administrador')->prefix('configuracion')->group(function (): void {
+                Route::get('/', [ConfiguracionController::class, 'index'])->name('configuracion.index');
+
+                foreach ([
+                    ['metodos-pago', MetodoPagoController::class, 'metodoPago'],
+                    ['productos', ProductoController::class, 'producto'],
+                    ['clientes', ClienteController::class, 'cliente'],
+                ] as [$uri, $controller, $parametro]) {
+                    Route::resource($uri, $controller)
+                        ->only(['index', 'store', 'update', 'destroy'])
+                        ->parameters([$uri => $parametro]);
+                    Route::post("{$uri}/{{$parametro}}/toggle-activo", [$controller, 'toggleActivo'])
+                        ->name("{$uri}.toggle-activo");
+                }
+            });
+
             Route::middleware('rol:super-admin')->group(function (): void {
                 Route::resource('users', UserController::class)->only(['index', 'store', 'update', 'destroy']);
                 Route::post('users/{user}/restore', [UserController::class, 'restore'])

@@ -37,6 +37,11 @@ class TenantAdministrationTest extends TestCase
             'admin_email' => 'rosa@andina.test',
             'admin_password' => 'secreta-123',
             'admin_password_confirmation' => 'secreta-123',
+            'expires_at' => today()->addMonth()->toDateString(),
+            'max_users' => '5',
+            'max_companies' => '2',
+            'document_plan' => 'limited',
+            'max_documents' => '100',
             ...$cambios,
         ];
     }
@@ -178,5 +183,87 @@ class TenantAdministrationTest extends TestCase
                 'is_active' => true,
             ])
             ->assertSessionHasErrors(['email']);
+    }
+
+    public function test_creating_a_tenant_stores_its_expiry_date_and_limits(): void
+    {
+        $this->actingAs(User::factory()->create())
+            ->post(self::PANEL, $this->datos(['expires_at' => today()->addMonths(2)->toDateString()]))
+            ->assertSessionHasNoErrors();
+
+        $tenant = Tenant::sole();
+        $this->assertSame(today()->addMonths(2)->toDateString(), $tenant->expires_at->toDateString());
+        $this->assertSame(5, $tenant->max_users);
+        $this->assertSame(2, $tenant->max_companies);
+    }
+
+    public function test_a_tenant_cannot_be_created_expired_or_without_room(): void
+    {
+        $this->actingAs(User::factory()->create())
+            ->post(self::PANEL, $this->datos([
+                'expires_at' => today()->subDay()->toDateString(),
+                'max_users' => '0',
+                'max_companies' => '',
+            ]))
+            ->assertSessionHasErrors(['expires_at', 'max_users', 'max_companies']);
+
+        $this->assertSame(0, Tenant::count());
+    }
+
+    public function test_the_expiry_date_and_limits_can_be_edited(): void
+    {
+        $admin = User::factory()->create();
+        $this->actingAs($admin)->post(self::PANEL, $this->datos());
+        $tenant = Tenant::sole();
+        $vencimiento = today()->subDay()->toDateString();
+
+        $this->actingAs($admin)
+            ->put(self::PANEL."/{$tenant->id}", [
+                'name' => 'Comercial Andina',
+                'email' => 'contacto@andina.test',
+                'is_active' => true,
+                'expires_at' => $vencimiento,
+                'max_users' => 10,
+                'max_companies' => 4,
+                'document_plan' => 'unlimited',
+                'max_documents' => 100,
+            ])
+            ->assertSessionHasNoErrors();
+
+        $tenant->refresh();
+        $this->assertSame($vencimiento, $tenant->expires_at->toDateString());
+        $this->assertSame(10, $tenant->max_users);
+        $this->assertSame(4, $tenant->max_companies);
+        $this->assertNull($tenant->max_documents);
+    }
+
+    public function test_a_limited_document_plan_needs_a_quantity(): void
+    {
+        $this->actingAs(User::factory()->create())
+            ->post(self::PANEL, $this->datos(['max_documents' => '']))
+            ->assertSessionHasErrors(['max_documents']);
+
+        $this->assertSame(0, Tenant::count());
+    }
+
+    public function test_the_panel_cannot_add_users_beyond_the_limit(): void
+    {
+        $admin = User::factory()->create();
+        $this->actingAs($admin)->post(self::PANEL, $this->datos(['max_users' => '1']));
+        $tenant = Tenant::sole();
+        $roleId = $tenant->run(fn (): int => (int) Role::query()->where('slug', Role::OPERADOR)->value('id'));
+
+        $this->actingAs($admin)
+            ->post(self::PANEL."/{$tenant->id}/users", [
+                'role_id' => $roleId,
+                'name' => 'LUIS TORRES',
+                'num_doc' => '87654321',
+                'email' => 'luis@andina.test',
+                'password' => 'secreta-123',
+                'is_active' => true,
+            ])
+            ->assertSessionHasErrors(['limite']);
+
+        $this->assertSame(1, $tenant->run(fn (): int => User::query()->count()));
     }
 }

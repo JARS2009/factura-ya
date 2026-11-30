@@ -1,4 +1,9 @@
 <script setup lang="ts">
+import MenuAcciones from '@/components/shared/MenuAcciones.vue';
+import {
+    DropdownMenuItem,
+    DropdownMenuSeparator,
+} from '@/components/ui/dropdown-menu';
 import { Head, useForm } from '@inertiajs/vue3';
 import {
     AlertTriangle,
@@ -839,28 +844,6 @@ function ejecutarEliminarSucursal() {
                                     >
                                         <span>Pendiente</span>
                                     </span>
-
-                                    <!-- Botón Editar -->
-                                    <button
-                                        v-if="permissions.canEdit"
-                                        type="button"
-                                        class="flex size-7 cursor-pointer items-center justify-center rounded-xs text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
-                                        title="Editar empresa"
-                                        @click="abrirModalEditar(empresa)"
-                                    >
-                                        <Pencil class="size-3.5" />
-                                    </button>
-
-                                    <!-- Botón Eliminar -->
-                                    <button
-                                        v-if="permissions.canDelete"
-                                        type="button"
-                                        class="flex size-7 cursor-pointer items-center justify-center rounded-xs text-zinc-400 transition-colors hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/30 dark:hover:text-rose-400"
-                                        title="Eliminar empresa"
-                                        @click="confirmarEliminar(empresa)"
-                                    >
-                                        <Trash2 class="size-3.5" />
-                                    </button>
                                 </div>
                             </div>
 
@@ -937,15 +920,31 @@ function ejecutarEliminarSucursal() {
                                 <ArrowRight class="size-4" />
                             </button>
 
-                            <!-- Botón Configuración Empresa / SUNAT (Llave) -->
-                            <button
-                                type="button"
-                                class="flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-xs border border-amber-200/90 bg-amber-50/60 text-amber-600 shadow-2xs transition-colors hover:bg-amber-100/80 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-400 dark:hover:bg-amber-900/50"
-                                title="Configuración de Empresa / Facturación SUNAT"
-                                @click="abrirModalConfig(empresa)"
-                            >
-                                <KeyRound class="size-4" />
-                            </button>
+                            <MenuAcciones :nombre="empresa.nombre">
+                                <DropdownMenuItem
+                                    @select="abrirModalConfig(empresa)"
+                                >
+                                    <KeyRound />
+                                    Configuración SUNAT
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                    v-if="permissions.canEdit"
+                                    @select="abrirModalEditar(empresa)"
+                                >
+                                    <Pencil />
+                                    Editar
+                                </DropdownMenuItem>
+                                <template v-if="permissions.canDelete">
+                                    <DropdownMenuSeparator />
+                                    <DropdownMenuItem
+                                        variant="destructive"
+                                        @select="confirmarEliminar(empresa)"
+                                    >
+                                        <Trash2 />
+                                        Eliminar
+                                    </DropdownMenuItem>
+                                </template>
+                            </MenuAcciones>
                         </div>
                     </div>
                 </div>
@@ -1025,34 +1024,31 @@ function ejecutarEliminarSucursal() {
                         <div
                             class="flex w-full shrink-0 items-center justify-end gap-2 sm:w-auto"
                         >
-                            <button
-                                v-if="permissions.canEdit"
-                                type="button"
-                                class="flex size-9 cursor-pointer items-center justify-center rounded-xs border border-zinc-200 text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900 dark:border-zinc-800 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
-                                title="Editar"
-                                @click="abrirModalEditar(empresa)"
-                            >
-                                <Pencil class="size-4" />
-                            </button>
-
-                            <button
-                                v-if="permissions.canDelete"
-                                type="button"
-                                class="flex size-9 cursor-pointer items-center justify-center rounded-xs border border-zinc-200 text-zinc-500 transition hover:bg-rose-50 hover:text-rose-600 dark:border-zinc-800 dark:hover:bg-rose-950/30"
-                                title="Eliminar"
-                                @click="confirmarEliminar(empresa)"
-                            >
-                                <Trash2 class="size-4" />
-                            </button>
-
-                            <button
-                                type="button"
-                                class="flex size-9 cursor-pointer items-center justify-center rounded-xs border border-amber-200 bg-amber-50/60 text-amber-600 transition hover:bg-amber-100 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-400"
-                                title="Configuración de Empresa / Facturación"
-                                @click="abrirModalConfig(empresa)"
-                            >
-                                <KeyRound class="size-4" />
-                            </button>
+                            <MenuAcciones :nombre="empresa.nombre">
+                                <DropdownMenuItem
+                                    @select="abrirModalConfig(empresa)"
+                                >
+                                    <KeyRound />
+                                    Configuración SUNAT
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                    v-if="permissions.canEdit"
+                                    @select="abrirModalEditar(empresa)"
+                                >
+                                    <Pencil />
+                                    Editar
+                                </DropdownMenuItem>
+                                <template v-if="permissions.canDelete">
+                                    <DropdownMenuSeparator />
+                                    <DropdownMenuItem
+                                        variant="destructive"
+                                        @select="confirmarEliminar(empresa)"
+                                    >
+                                        <Trash2 />
+                                        Eliminar
+                                    </DropdownMenuItem>
+                                </template>
+                            </MenuAcciones>
 
                             <button
                                 type="button"
@@ -1288,38 +1284,41 @@ function ejecutarEliminarSucursal() {
                                             <span>Principal</span>
                                         </span>
 
-                                        <!-- Botón Editar Sucursal -->
-                                        <button
-                                            v-if="permissions.canEdit"
-                                            type="button"
-                                            class="flex size-7 cursor-pointer items-center justify-center rounded-xs text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
-                                            title="Editar sucursal"
-                                            @click="
-                                                abrirModalEditarSucursal(
-                                                    sucursal,
-                                                )
-                                            "
-                                        >
-                                            <Pencil class="size-3.5" />
-                                        </button>
-
-                                        <!-- Botón Eliminar Sucursal (si no es principal) -->
-                                        <button
+                                        <MenuAcciones
                                             v-if="
-                                                permissions.canDelete &&
-                                                !sucursal.es_principal
+                                                permissions.canEdit ||
+                                                (permissions.canDelete &&
+                                                    !sucursal.es_principal)
                                             "
-                                            type="button"
-                                            class="flex size-7 cursor-pointer items-center justify-center rounded-xs text-zinc-400 transition-colors hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/30 dark:hover:text-rose-400"
-                                            title="Eliminar sucursal"
-                                            @click="
-                                                confirmarEliminarSucursal(
-                                                    sucursal,
-                                                )
-                                            "
+                                            :nombre="sucursal.nombre"
                                         >
-                                            <Trash2 class="size-3.5" />
-                                        </button>
+                                            <DropdownMenuItem
+                                                v-if="permissions.canEdit"
+                                                @select="
+                                                    abrirModalEditarSucursal(
+                                                        sucursal,
+                                                    )
+                                                "
+                                            >
+                                                <Pencil />
+                                                Editar
+                                            </DropdownMenuItem>
+                                            <DropdownMenuItem
+                                                v-if="
+                                                    permissions.canDelete &&
+                                                    !sucursal.es_principal
+                                                "
+                                                variant="destructive"
+                                                @select="
+                                                    confirmarEliminarSucursal(
+                                                        sucursal,
+                                                    )
+                                                "
+                                            >
+                                                <Trash2 />
+                                                Eliminar
+                                            </DropdownMenuItem>
+                                        </MenuAcciones>
                                     </div>
                                 </div>
 
@@ -1466,28 +1465,37 @@ function ejecutarEliminarSucursal() {
                             <div
                                 class="flex w-full shrink-0 items-center justify-end gap-2 sm:w-auto"
                             >
-                                <button
-                                    v-if="permissions.canEdit"
-                                    type="button"
-                                    class="flex size-9 cursor-pointer items-center justify-center rounded-xs border border-zinc-200 text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900 dark:border-zinc-800 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
-                                    title="Editar sucursal"
-                                    @click="abrirModalEditarSucursal(sucursal)"
-                                >
-                                    <Pencil class="size-4" />
-                                </button>
-
-                                <button
+                                <MenuAcciones
                                     v-if="
-                                        permissions.canDelete &&
-                                        !sucursal.es_principal
+                                        permissions.canEdit ||
+                                        (permissions.canDelete &&
+                                            !sucursal.es_principal)
                                     "
-                                    type="button"
-                                    class="flex size-9 cursor-pointer items-center justify-center rounded-xs border border-zinc-200 text-zinc-500 transition hover:bg-rose-50 hover:text-rose-600 dark:border-zinc-800 dark:hover:bg-rose-950/30"
-                                    title="Eliminar sucursal"
-                                    @click="confirmarEliminarSucursal(sucursal)"
+                                    :nombre="sucursal.nombre"
                                 >
-                                    <Trash2 class="size-4" />
-                                </button>
+                                    <DropdownMenuItem
+                                        v-if="permissions.canEdit"
+                                        @select="
+                                            abrirModalEditarSucursal(sucursal)
+                                        "
+                                    >
+                                        <Pencil />
+                                        Editar
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem
+                                        v-if="
+                                            permissions.canDelete &&
+                                            !sucursal.es_principal
+                                        "
+                                        variant="destructive"
+                                        @select="
+                                            confirmarEliminarSucursal(sucursal)
+                                        "
+                                    >
+                                        <Trash2 />
+                                        Eliminar
+                                    </DropdownMenuItem>
+                                </MenuAcciones>
 
                                 <button
                                     type="button"

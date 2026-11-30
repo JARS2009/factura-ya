@@ -25,8 +25,9 @@ class ContextController extends Controller
         $user = $request->user();
         $user->load('role');
 
-        // Solo se salta la pantalla cuando hay una única empresa con una única sucursal.
-        if ($this->contextService->tryAutoSelect($user)) {
+        // Solo se salta la pantalla cuando hay una única empresa con una única sucursal y el
+        // usuario no pidió verla: desde ahí también se crean empresas.
+        if (! $request->boolean('elegir') && $this->contextService->tryAutoSelect($user)) {
             return redirect()->route('dashboard');
         }
 
@@ -70,6 +71,6 @@ class ContextController extends Controller
     {
         $this->contextService->limpiarContexto();
 
-        return redirect()->route('context.select');
+        return redirect()->route('context.select', ['elegir' => 1]);
     }
 }

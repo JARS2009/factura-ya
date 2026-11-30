@@ -1,4 +1,9 @@
 <script setup lang="ts">
+import MenuAcciones from '@/components/shared/MenuAcciones.vue';
+import {
+    DropdownMenuItem,
+    DropdownMenuSeparator,
+} from '@/components/ui/dropdown-menu';
 import { Head, router, usePage } from '@inertiajs/vue3';
 import {
     Building2,
@@ -26,7 +31,7 @@ import type { Role, User, PaginatedResponse } from '@/types/models/user';
 defineOptions({
     layout: {
         breadcrumbs: [
-            { title: 'Panel', href: '/dashboard' },
+            { title: 'Dashboard', href: '/dashboard' },
             { title: 'Usuarios', href: '/users' },
         ],
     },
@@ -43,6 +48,7 @@ const props = defineProps<{
         inactivos: number;
         eliminados: number;
     };
+    cupo: { usados: number; maximo: number | null };
 }>();
 
 const page = usePage();
@@ -182,6 +188,10 @@ function getInitials(name: string): string {
                     <p class="text-xs text-muted-foreground">
                         Administra los roles, accesos a empresas y sedes para el
                         personal del sistema.
+                        <span v-if="cupo.maximo !== null" class="font-semibold">
+                            {{ cupo.usados }} de {{ cupo.maximo }} usuarios del
+                            plan.
+                        </span>
                     </p>
                 </div>
             </div>
@@ -405,84 +415,58 @@ function getInitials(name: string): string {
 
                             <!-- Acciones -->
                             <td class="px-5 py-4 text-right">
-                                <div
-                                    v-if="estado === 'eliminados'"
-                                    class="flex items-center justify-end"
-                                >
-                                    <button
-                                        type="button"
-                                        class="flex h-8 cursor-pointer items-center gap-1.5 rounded-xs border border-border px-3 text-xs font-semibold text-emerald-600 transition hover:bg-emerald-50 dark:hover:bg-emerald-950/30"
-                                        @click="restaurar(user)"
+                                <MenuAcciones :nombre="user.name">
+                                    <DropdownMenuItem
+                                        v-if="estado === 'eliminados'"
+                                        @select="restaurar(user)"
                                     >
-                                        <RotateCcw class="size-4" />
+                                        <RotateCcw />
                                         Restaurar
-                                    </button>
-                                </div>
-                                <div
-                                    v-else
-                                    class="flex items-center justify-end gap-1.5"
-                                >
-                                    <!-- Asignar Empresas -->
-                                    <button
-                                        type="button"
-                                        class="flex size-8 cursor-pointer items-center justify-center rounded-xs border border-border text-muted-foreground transition hover:bg-muted hover:text-foreground"
-                                        title="Asignar Empresas"
-                                        @click="openAssignEmpresas(user)"
-                                    >
-                                        <Building2 class="size-4" />
-                                    </button>
-
-                                    <!-- Asignar Sucursales -->
-                                    <button
-                                        type="button"
-                                        class="flex size-8 cursor-pointer items-center justify-center rounded-xs border border-border text-muted-foreground transition hover:bg-muted hover:text-foreground"
-                                        title="Asignar Sucursales"
-                                        @click="openAssignSucursales(user)"
-                                    >
-                                        <MapPin class="size-4" />
-                                    </button>
-
-                                    <!-- Editar -->
-                                    <button
-                                        type="button"
-                                        class="flex size-8 cursor-pointer items-center justify-center rounded-xs border border-border text-muted-foreground transition hover:bg-muted hover:text-foreground"
-                                        title="Editar usuario"
-                                        @click="openEdit(user)"
-                                    >
-                                        <Pencil class="size-4" />
-                                    </button>
-
-                                    <!-- Activar / Desactivar (no a sí mismo) -->
-                                    <button
-                                        v-if="user.id !== currentUser?.id"
-                                        type="button"
-                                        class="flex size-8 cursor-pointer items-center justify-center rounded-xs border border-border transition"
-                                        :class="
-                                            user.is_active
-                                                ? 'text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/30'
-                                                : 'text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30'
-                                        "
-                                        :title="
-                                            user.is_active
-                                                ? 'Desactivar usuario'
-                                                : 'Activar usuario'
-                                        "
-                                        @click="toggleActivo(user)"
-                                    >
-                                        <Power class="size-4" />
-                                    </button>
-
-                                    <!-- Eliminar (no a sí mismo) -->
-                                    <button
-                                        v-if="user.id !== currentUser?.id"
-                                        type="button"
-                                        class="flex size-8 cursor-pointer items-center justify-center rounded-xs border border-border text-muted-foreground transition hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/30"
-                                        title="Eliminar usuario"
-                                        @click="openDelete(user)"
-                                    >
-                                        <Trash2 class="size-4" />
-                                    </button>
-                                </div>
+                                    </DropdownMenuItem>
+                                    <template v-else>
+                                        <DropdownMenuItem
+                                            @select="openEdit(user)"
+                                        >
+                                            <Pencil />
+                                            Editar
+                                        </DropdownMenuItem>
+                                        <DropdownMenuItem
+                                            @select="openAssignEmpresas(user)"
+                                        >
+                                            <Building2 />
+                                            Asignar empresas
+                                        </DropdownMenuItem>
+                                        <DropdownMenuItem
+                                            @select="openAssignSucursales(user)"
+                                        >
+                                            <MapPin />
+                                            Asignar sucursales
+                                        </DropdownMenuItem>
+                                        <!-- Nadie puede desactivarse ni eliminarse a sí mismo -->
+                                        <template
+                                            v-if="user.id !== currentUser?.id"
+                                        >
+                                            <DropdownMenuItem
+                                                @select="toggleActivo(user)"
+                                            >
+                                                <Power />
+                                                {{
+                                                    user.is_active
+                                                        ? 'Desactivar'
+                                                        : 'Activar'
+                                                }}
+                                            </DropdownMenuItem>
+                                            <DropdownMenuSeparator />
+                                            <DropdownMenuItem
+                                                variant="destructive"
+                                                @select="openDelete(user)"
+                                            >
+                                                <Trash2 />
+                                                Eliminar
+                                            </DropdownMenuItem>
+                                        </template>
+                                    </template>
+                                </MenuAcciones>
                             </td>
                         </tr>
 

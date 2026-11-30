@@ -33,6 +33,9 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->encryptCookies(except: ['appearance', 'sidebar_state']);
 
+        // Lo llama Facturalo desde fuera: se valida con su firma HMAC.
+        $middleware->preventRequestForgery(except: ['webhooks/facturalo/*']);
+
         // Antes del enrutamiento: ver InitializeTenancyForTenantHosts.
         $middleware->append(InitializeTenancyForTenantHosts::class);
 
@@ -50,6 +53,9 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
+        // Las claves de SUNAT nunca deben quedar en la sesión tras un error de validación.
+        $exceptions->dontFlash(['sol_clave', 'certificado_password', 'client_secret', 'client_secret_gre']);
+
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api/*') || ($request->expectsJson() && ! $request->header('X-Inertia')),
         );

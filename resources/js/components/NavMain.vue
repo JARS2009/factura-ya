@@ -15,7 +15,7 @@ defineProps<{
     title?: string;
 }>();
 
-const { isCurrentUrl } = useCurrentUrl();
+const { isCurrentUrl, isCurrentOrParentUrl } = useCurrentUrl();
 </script>
 
 <template>
@@ -25,7 +25,11 @@ const { isCurrentUrl } = useCurrentUrl();
             <SidebarMenuItem v-for="item in items" :key="item.title">
                 <SidebarMenuButton
                     as-child
-                    :is-active="isCurrentUrl(item.href)"
+                    :is-active="
+                        item.activeUrl
+                            ? isCurrentOrParentUrl(item.activeUrl)
+                            : isCurrentUrl(item.href)
+                    "
                     :tooltip="item.title"
                 >
                     <Link
@@ -43,6 +47,8 @@ const { isCurrentUrl } = useCurrentUrl();
                     </Link>
                 </SidebarMenuButton>
             </SidebarMenuItem>
+            <!-- Entradas con formato propio dentro del mismo grupo -->
+            <slot />
         </SidebarMenu>
     </SidebarGroup>
 </template>

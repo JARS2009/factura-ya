@@ -41,4 +41,10 @@ return [
         'token' => env('APIPERU_TOKEN'),
     ],
 
+    // PSE Facturalo. El token de cuenta (user_sk_...) registra empresas y gestiona el Alta PSE.
+    'facturalo' => [
+        'base_url' => env('FACTURALO_BASE_URL', 'https://api.facturalo.pe/api/v3'),
+        'user_token' => env('FACTURALO_USER_TOKEN'),
+    ],
+
 ];

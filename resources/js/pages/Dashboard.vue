@@ -3,11 +3,15 @@ import { Head } from '@inertiajs/vue3';
 import PlaceholderPattern from '@/components/PlaceholderPattern.vue';
 import { dashboard } from '@/routes';
 
+defineProps<{
+    comprobantes: { usados: number; maximo: number | null };
+}>();
+
 defineOptions({
     layout: {
         breadcrumbs: [
             {
-                title: 'Panel',
+                title: 'Dashboard',
                 href: dashboard(),
             },
         ],
@@ -16,16 +20,39 @@ defineOptions({
 </script>
 
 <template>
-    <Head title="Panel" />
+    <Head title="Dashboard" />
 
     <div
         class="flex h-full flex-1 flex-col gap-4 overflow-x-auto rounded-xl p-4"
     >
         <div class="grid auto-rows-min gap-4 md:grid-cols-3">
             <div
-                class="relative aspect-video overflow-hidden rounded-xl border border-sidebar-border/70 dark:border-sidebar-border"
+                class="flex aspect-video flex-col justify-center gap-1 rounded-xl border border-sidebar-border/70 p-5 dark:border-sidebar-border"
             >
-                <PlaceholderPattern />
+                <p class="text-sm font-medium text-muted-foreground">
+                    {{
+                        comprobantes.maximo === null
+                            ? 'Comprobantes emitidos'
+                            : 'Comprobantes disponibles'
+                    }}
+                </p>
+                <p class="text-3xl font-bold text-foreground">
+                    {{
+                        comprobantes.maximo === null
+                            ? comprobantes.usados
+                            : Math.max(
+                                  comprobantes.maximo - comprobantes.usados,
+                                  0,
+                              )
+                    }}
+                </p>
+                <p class="text-xs text-muted-foreground">
+                    {{
+                        comprobantes.maximo === null
+                            ? 'Plan ilimitado.'
+                            : `Usados ${comprobantes.usados} de ${comprobantes.maximo} boletas y facturas.`
+                    }}
+                </p>
             </div>
             <div
                 class="relative aspect-video overflow-hidden rounded-xl border border-sidebar-border/70 dark:border-sidebar-border"

@@ -53,6 +53,7 @@ class Sucursal extends Model
         'email',
         'es_principal',
         'is_active',
+        'facturalo_establecimiento_id',
     ];
 
     protected function casts(): array

@@ -19,7 +19,18 @@ export interface Empresa {
     sucursales_count?: number;
 }
 
+/** Estado del PSE visible en el navegador (sin tokens). */
+export interface EstadoPse {
+    disponible: boolean;
+    registrada: boolean;
+    estado: string | null;
+    mensaje: string | null;
+    fecha_inicio: string | null;
+    vigente: boolean;
+}
+
 export interface ConfiguracionEmpresa {
+    metodo_emision?: 'certificado' | 'pse';
     id: number;
     empresa_id: number;
     sol_usuario: string | null;
@@ -34,6 +45,7 @@ export interface ConfiguracionEmpresa {
     fe_activo: boolean;
     guia_activo: boolean;
     igv: string;
+    cuenta_detraccion?: string | null;
     tipo_documento_emisor: string;
     has_sol_clave?: boolean;
     has_client_secret?: boolean;

@@ -1,8 +1,12 @@
 <script setup lang="ts">
+import MenuAcciones from '@/components/shared/MenuAcciones.vue';
+import {
+    DropdownMenuItem,
+    DropdownMenuSeparator,
+} from '@/components/ui/dropdown-menu';
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import {
     AlertTriangle,
-    ArrowLeft,
     Building2,
     Check,
     FileCheck,
@@ -13,19 +17,18 @@ import {
     MapPin,
     Pencil,
     Phone,
+    Power,
     Printer,
     Plus,
     RefreshCw,
     Search,
-    Shield,
     Star,
     Store,
     Trash2,
+    Truck,
     Upload,
     CheckCircle2,
     AlertCircle,
-    Truck,
-    Calculator,
     ReceiptText,
     Sparkles,
     Lock,
@@ -34,9 +37,9 @@ import {
 } from '@lucide/vue';
 import { computed, ref, watch } from 'vue';
 import { toast } from 'vue-sonner';
+import FacturacionPse from '@/components/empresa/FacturacionPse.vue';
 import InputError from '@/components/InputError.vue';
 import ConfirmDialog from '@/components/shared/ConfirmDialog.vue';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
     Dialog,
@@ -49,13 +52,14 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { SearchSelect } from '@/components/ui/select';
-import type { Empresa } from '@/types/models/empresa';
+import type { Empresa, EstadoPse } from '@/types/models/empresa';
 import type { Serie } from '@/types/models/serie';
 import type { Sucursal } from '@/types/models/sucursal';
 
 const props = defineProps<{
     empresa: Empresa;
     sucursales: Sucursal[];
+    pse: EstadoPse;
     /** Pestaña con la que abre la ficha (cada una tiene su propia URL) */
     tab?: 'configuracion' | 'sucursales';
 }>();
@@ -63,9 +67,8 @@ const props = defineProps<{
 defineOptions({
     layout: {
         breadcrumbs: [
-            { title: 'Panel', href: '/dashboard' },
-            { title: 'Empresas', href: '/empresas' },
-            { title: 'Detalles de Empresa', href: '#' },
+            { title: 'Dashboard', href: '/dashboard' },
+            { title: 'Empresa', href: '/empresas' },
         ],
     },
 });
@@ -160,12 +163,12 @@ const formConfig = useForm({
     is_active: props.empresa.is_active,
 
     // Configuración SUNAT
+    metodo_emision:
+        props.empresa.configuracion?.metodo_emision ?? ('certificado' as const),
+    client_id_gre: props.empresa.configuracion?.client_id_gre || '',
+    client_secret_gre: '',
     sol_usuario: props.empresa.configuracion?.sol_usuario || '',
     sol_clave: '',
-    client_id: props.empresa.configuracion?.client_id || '',
-    client_secret: '',
-    client_id_gre: props.empresa.configuracion?.client_id_gre || '',
-    client_secret_gre: props.empresa.configuracion?.client_secret_gre || '',
     certificado: null as File | null,
     certificado_password: '',
     tipo_envio: props.empresa.configuracion?.tipo_envio || 'beta',
@@ -176,9 +179,23 @@ const formConfig = useForm({
         ? props.empresa.configuracion.guia_activo
         : false,
     igv: props.empresa.configuracion?.igv || '18.00',
+    cuenta_detraccion: props.empresa.configuracion?.cuenta_detraccion || '',
     tipo_documento_emisor:
         props.empresa.configuracion?.tipo_documento_emisor || '6',
 });
+
+const metodosEmision = [
+    {
+        valor: 'certificado',
+        titulo: 'Certificado propio',
+        detalle: 'Firma con tu certificado y envía directo a SUNAT.',
+    },
+    {
+        valor: 'pse',
+        titulo: 'PSE (Facturalo)',
+        detalle: 'Facturalo firma y envía a SUNAT por ti.',
+    },
+] as const;
 
 // ── Consulta Online RUC (SUNAT) en Configuración de Empresa ─────────────────
 const consultandoRuc = ref(false);
@@ -278,10 +295,13 @@ function guardarConfiguracionCompleta() {
     formConfig.post(`/empresas/${props.empresa.id}/configuracion`, {
         preserveScroll: true,
         forceFormData: true,
+        onError: (errors) =>
+            toast.error(
+                String(Object.values(errors)[0] ?? 'No se pudo guardar.'),
+            ),
         onSuccess: () => {
             // Limpiar contraseñas de memoria tras guardar exitosamente
             formConfig.sol_clave = '';
-            formConfig.client_secret = '';
             formConfig.client_secret_gre = '';
             formConfig.certificado_password = '';
             formConfig.certificado = null;
@@ -308,7 +328,6 @@ watch(
 
         if (newEmpresa.configuracion) {
             formConfig.sol_usuario = newEmpresa.configuracion.sol_usuario || '';
-            formConfig.client_id = newEmpresa.configuracion.client_id || '';
             formConfig.client_id_gre =
                 newEmpresa.configuracion.client_id_gre || '';
             formConfig.tipo_envio =
@@ -317,6 +336,8 @@ watch(
             formConfig.guia_activo =
                 newEmpresa.configuracion.guia_activo ?? false;
             formConfig.igv = newEmpresa.configuracion.igv || '18.00';
+            formConfig.cuenta_detraccion =
+                newEmpresa.configuracion.cuenta_detraccion || '';
             formConfig.tipo_documento_emisor =
                 newEmpresa.configuracion.tipo_documento_emisor || '6';
         }
@@ -610,10 +631,42 @@ const seriesDeSucursal = ref<Serie[]>([]);
 const cargandoSeries = ref(false);
 
 const tiposDocumento = [
-    { value: 'NOTA_VENTA', label: 'Nota de Venta', prefijo: 'NV' },
-    { value: 'BOLETA', label: 'Boleta de Venta', prefijo: 'B' },
-    { value: 'FACTURA', label: 'Factura Electrónica', prefijo: 'F' },
+    { value: 'BOLETA', label: 'Boleta de Venta', prefijo: 'B', digitos: 3 },
+    {
+        value: 'FACTURA',
+        label: 'Factura Electrónica',
+        prefijo: 'F',
+        digitos: 3,
+    },
+    { value: 'NOTA_VENTA', label: 'Nota de Venta', prefijo: 'NV', digitos: 2 },
+    {
+        value: 'GUIA_REMISION',
+        label: 'Guía de Remisión',
+        prefijo: 'T',
+        digitos: 3,
+    },
+    // En notas de crédito y débito la serie empieza con F o B según el comprobante que corrigen.
+    {
+        value: 'NOTA_CREDITO',
+        label: 'Nota de Crédito',
+        prefijo: 'FC',
+        digitos: 2,
+    },
+    {
+        value: 'NOTA_DEBITO',
+        label: 'Nota de Débito',
+        prefijo: 'FD',
+        digitos: 2,
+    },
 ];
+
+function nombreTipoDocumento(valor: string): string {
+    return tiposDocumento.find((t) => t.value === valor)?.label ?? valor;
+}
+
+const esNotaDeAjuste = computed(() =>
+    ['NOTA_CREDITO', 'NOTA_DEBITO'].includes(formSerie.tipo_documento),
+);
 
 const modalFormSerieOpen = ref(false);
 const editandoSerie = ref<Serie | null>(null);
@@ -659,11 +712,7 @@ function autoGenerarCodigoSerie() {
         (s) => s.tipo_documento === formSerie.tipo_documento,
     );
     const nextNum = existentes.length + 1;
-    const usarPadCorto = tipo.prefijo === 'NV';
-    const pad = usarPadCorto
-        ? String(nextNum).padStart(2, '0')
-        : String(nextNum).padStart(3, '0');
-    formSerie.codigo_serie = `${tipo.prefijo}${pad}`;
+    formSerie.codigo_serie = `${tipo.prefijo}${String(nextNum).padStart(tipo.digitos, '0')}`;
 }
 
 function openCreateSerie() {
@@ -773,13 +822,6 @@ function deleteSerie(serie: Serie) {
             class="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center"
         >
             <div class="flex items-center gap-3">
-                <Link
-                    href="/empresas"
-                    class="flex size-9 items-center justify-center rounded-xs border border-border bg-card text-muted-foreground shadow-2xs transition hover:bg-muted hover:text-foreground"
-                    title="Volver a la lista de empresas"
-                >
-                    <ArrowLeft class="size-4" />
-                </Link>
                 <div>
                     <div class="flex items-center gap-2">
                         <h1
@@ -801,6 +843,17 @@ function deleteSerie(serie: Serie) {
                     </p>
                 </div>
             </div>
+
+            <Link
+                href="/context/cambiar"
+                method="post"
+                as="button"
+                class="inline-flex cursor-pointer items-center gap-1.5 rounded-xs border border-border px-3 py-2 text-xs font-bold text-muted-foreground transition hover:bg-muted hover:text-foreground sm:ml-auto"
+                title="Elegir otra empresa o sucursal, o registrar una nueva"
+            >
+                <RefreshCw class="size-3.5" />
+                <span>Cambiar o agregar empresa</span>
+            </Link>
 
             <!-- Botones Pestañas (Tabs) -->
             <div
@@ -1127,478 +1180,338 @@ function deleteSerie(serie: Serie) {
                     </div>
                 </div>
 
-                <!-- ── Bloque 2: Credenciales SUNAT & Facturación Electrónica ────── -->
+                <!-- ── Facturación: una sola tarjeta con sus secciones ───────────── -->
                 <div
-                    class="space-y-5 rounded-xs border border-border/80 bg-card p-5 shadow-xs sm:p-6"
+                    class="space-y-4 rounded-xs border border-border/80 bg-card p-4 shadow-xs"
                 >
-                    <div
-                        class="flex items-center justify-between border-b border-border/60 pb-3"
-                    >
+                    <!-- ── Método de emisión y entorno ───────────────────────────────── -->
+                    <div class="space-y-3">
                         <div
-                            class="flex items-center gap-2.5 text-sm font-bold tracking-wider text-foreground uppercase"
+                            class="flex items-center gap-2 text-sm font-bold tracking-wider text-foreground uppercase"
                         >
-                            <div
-                                class="rounded-xs bg-amber-500/10 p-1.5 text-amber-600"
-                            >
-                                <Shield class="size-4" />
-                            </div>
-                            <span
-                                >Credenciales SUNAT & Facturación
-                                Electrónica</span
-                            >
+                            <ReceiptText class="size-4 text-primary" />
+                            <span>Facturación Electrónica</span>
                         </div>
-                        <Badge variant="outline" class="font-mono text-[10px]"
-                            >API & SOL</Badge
-                        >
-                    </div>
 
-                    <div class="grid grid-cols-1 gap-4 lg:grid-cols-3">
-                        <!-- Sub-panel 1: Clave SOL -->
-                        <div
-                            class="flex flex-col justify-between space-y-3.5 rounded-xs border border-border/70 bg-muted/10 p-4"
-                        >
+                        <!-- Todo en una fila; baja de línea solo si no entra -->
+                        <div class="flex flex-wrap items-end gap-x-5 gap-y-3">
                             <div class="space-y-1">
+                                <Label class="text-xs font-semibold"
+                                    >Método de Emisión</Label
+                                >
                                 <div
-                                    class="flex items-center gap-2 text-xs font-bold text-foreground"
+                                    class="flex h-9 w-fit rounded-xs border border-border p-0.5"
+                                    role="group"
+                                    aria-label="Método de emisión"
                                 >
-                                    <KeyRound class="size-3.5 text-amber-600" />
-                                    <span>1. Acceso SOL (Usuario & Clave)</span>
+                                    <button
+                                        v-for="metodo in metodosEmision"
+                                        :key="metodo.valor"
+                                        type="button"
+                                        class="cursor-pointer rounded-xs px-3 text-xs font-bold transition"
+                                        :class="
+                                            formConfig.metodo_emision ===
+                                            metodo.valor
+                                                ? 'bg-primary text-primary-foreground'
+                                                : 'text-muted-foreground hover:text-foreground'
+                                        "
+                                        :title="metodo.detalle"
+                                        :aria-pressed="
+                                            formConfig.metodo_emision ===
+                                            metodo.valor
+                                        "
+                                        @click="
+                                            formConfig.metodo_emision =
+                                                metodo.valor
+                                        "
+                                    >
+                                        {{ metodo.titulo }}
+                                    </button>
                                 </div>
-                                <p class="text-[10px] text-muted-foreground">
-                                    Credenciales del usuario secundario SOL
-                                    asignado para emisión electrónica.
-                                </p>
                             </div>
 
-                            <div class="space-y-3">
-                                <div class="space-y-1">
-                                    <Label
-                                        for="sol_user"
-                                        class="text-[11px] font-semibold"
-                                        >Usuario Secundario SOL</Label
-                                    >
-                                    <Input
-                                        id="sol_user"
-                                        v-model="formConfig.sol_usuario"
-                                        placeholder="Ej. MODDATOS"
-                                        class="h-8 rounded-xs font-mono text-xs uppercase"
-                                    />
-                                </div>
-
-                                <div class="space-y-1">
-                                    <div
-                                        class="flex items-center justify-between"
-                                    >
-                                        <Label
-                                            for="sol_pwd"
-                                            class="text-[11px] font-semibold"
-                                            >Clave SOL</Label
-                                        >
-                                        <span
-                                            v-if="
-                                                empresa.configuracion
-                                                    ?.has_sol_clave
-                                            "
-                                            class="flex items-center gap-1 text-[10px] font-bold text-emerald-600"
-                                        >
-                                            <CheckCircle2 class="size-3" />
-                                            Guardada
-                                        </span>
-                                        <span
-                                            v-else
-                                            class="text-[10px] text-muted-foreground italic"
-                                        >
-                                            Sin registrar
-                                        </span>
-                                    </div>
-                                    <Input
-                                        id="sol_pwd"
-                                        type="password"
-                                        v-model="formConfig.sol_clave"
-                                        :placeholder="
-                                            empresa.configuracion?.has_sol_clave
-                                                ? '•••••••••••• (Guardada - ingresar para cambiar)'
-                                                : 'Ingresar clave SOL'
-                                        "
-                                        class="h-8 rounded-xs font-mono text-xs"
-                                    />
-                                    <p
-                                        v-if="
-                                            empresa.configuracion?.has_sol_clave
-                                        "
-                                        class="text-[10px] font-medium text-emerald-600/80"
-                                    >
-                                        ✓ Clave configurada. Déjala vacía para
-                                        conservarla.
-                                    </p>
-                                </div>
-                            </div>
-                        </div>
-
-                        <!-- Sub-panel 2: API SIRE (SUNAT) -->
-                        <div
-                            class="flex flex-col justify-between space-y-3.5 rounded-xs border border-primary/30 bg-primary/5 p-4"
-                        >
                             <div class="space-y-1">
-                                <div class="flex items-center justify-between">
-                                    <div
-                                        class="flex items-center gap-2 text-xs font-bold text-foreground"
-                                    >
-                                        <Calculator
-                                            class="size-3.5 text-primary"
-                                        />
-                                        <span
-                                            >2. API SIRE SUNAT (RCE &
-                                            RVIE)</span
-                                        >
-                                    </div>
-                                    <Badge
-                                        variant="outline"
-                                        class="border-primary/40 px-1 py-0 font-mono text-[9px] text-primary"
-                                        >SIRE</Badge
-                                    >
-                                </div>
-                                <p class="text-[10px] text-muted-foreground">
-                                    Credenciales OAuth API SUNAT para descargar
-                                    propuestas de compras y ventas.
-                                </p>
-                            </div>
-
-                            <div class="space-y-3">
-                                <div class="space-y-1">
-                                    <Label
-                                        for="client_id_sire"
-                                        class="text-[11px] font-semibold"
-                                        >Client ID API SIRE</Label
-                                    >
-                                    <Input
-                                        id="client_id_sire"
-                                        v-model="formConfig.client_id"
-                                        placeholder="ID de cliente API SUNAT"
-                                        class="h-8 rounded-xs font-mono text-xs"
-                                    />
-                                </div>
-
-                                <div class="space-y-1">
-                                    <div
-                                        class="flex items-center justify-between"
-                                    >
-                                        <Label
-                                            for="client_secret_sire"
-                                            class="text-[11px] font-semibold"
-                                            >Client Secret API SIRE</Label
-                                        >
-                                        <span
-                                            v-if="
-                                                empresa.configuracion
-                                                    ?.has_client_secret
-                                            "
-                                            class="flex items-center gap-1 text-[10px] font-bold text-emerald-600"
-                                        >
-                                            <CheckCircle2 class="size-3" />
-                                            Secret Guardado
-                                        </span>
-                                        <span
-                                            v-else
-                                            class="text-[10px] text-muted-foreground italic"
-                                        >
-                                            Sin registrar
-                                        </span>
-                                    </div>
-                                    <Input
-                                        id="client_secret_sire"
-                                        type="password"
-                                        v-model="formConfig.client_secret"
-                                        :placeholder="
-                                            empresa.configuracion
-                                                ?.has_client_secret
-                                                ? '•••••••••••• (Guardado - ingresar para cambiar)'
-                                                : 'Ingresar Client Secret SIRE'
-                                        "
-                                        class="h-8 rounded-xs font-mono text-xs"
-                                    />
-                                    <p
-                                        v-if="
-                                            empresa.configuracion
-                                                ?.has_client_secret
-                                        "
-                                        class="text-[10px] font-medium text-emerald-600/80"
-                                    >
-                                        ✓ Client Secret configurado. Déjalo
-                                        vacío para conservarlo.
-                                    </p>
-                                </div>
-                            </div>
-                        </div>
-
-                        <!-- Sub-panel 3: API GRE (Guías de Remisión) -->
-                        <div
-                            class="flex flex-col justify-between space-y-3.5 rounded-xs border border-border/70 bg-muted/10 p-4"
-                        >
-                            <div class="space-y-1">
-                                <div class="flex items-center justify-between">
-                                    <div
-                                        class="flex items-center gap-2 text-xs font-bold text-foreground"
-                                    >
-                                        <Truck class="size-3.5 text-blue-500" />
-                                        <span>3. API GRE (Guías Remisión)</span>
-                                    </div>
-                                    <Badge
-                                        variant="outline"
-                                        class="px-1 py-0 font-mono text-[9px]"
-                                        >GRE</Badge
-                                    >
-                                </div>
-                                <p class="text-[10px] text-muted-foreground">
-                                    Credenciales de la API SUNAT para Guías de
-                                    Remisión Electrónicas
-                                    remitente/transportista.
-                                </p>
-                            </div>
-
-                            <div class="space-y-3">
-                                <div class="space-y-1">
-                                    <Label
-                                        for="client_id_gre"
-                                        class="text-[11px] font-semibold"
-                                        >Client ID API GRE</Label
-                                    >
-                                    <Input
-                                        id="client_id_gre"
-                                        v-model="formConfig.client_id_gre"
-                                        placeholder="ID cliente GRE SUNAT"
-                                        class="h-8 rounded-xs font-mono text-xs"
-                                    />
-                                </div>
-
-                                <div class="space-y-1">
-                                    <div
-                                        class="flex items-center justify-between"
-                                    >
-                                        <Label
-                                            for="client_secret_gre"
-                                            class="text-[11px] font-semibold"
-                                            >Client Secret API GRE</Label
-                                        >
-                                        <span
-                                            v-if="
-                                                empresa.configuracion
-                                                    ?.has_client_secret_gre
-                                            "
-                                            class="flex items-center gap-1 text-[10px] font-bold text-emerald-600"
-                                        >
-                                            <CheckCircle2 class="size-3" />
-                                            Secret Guardado
-                                        </span>
-                                        <span
-                                            v-else
-                                            class="text-[10px] text-muted-foreground italic"
-                                        >
-                                            Sin registrar
-                                        </span>
-                                    </div>
-                                    <Input
-                                        id="client_secret_gre"
-                                        type="password"
-                                        v-model="formConfig.client_secret_gre"
-                                        :placeholder="
-                                            empresa.configuracion
-                                                ?.has_client_secret_gre
-                                                ? '•••••••••••• (Guardado - ingresar para cambiar)'
-                                                : 'Ingresar Client Secret GRE'
-                                        "
-                                        class="h-8 rounded-xs font-mono text-xs"
-                                    />
-                                    <p
-                                        v-if="
-                                            empresa.configuracion
-                                                ?.has_client_secret_gre
-                                        "
-                                        class="text-[10px] font-medium text-emerald-600/80"
-                                    >
-                                        ✓ Client Secret GRE configurado. Déjalo
-                                        vacío para conservarlo.
-                                    </p>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- ── Bloque 3: Certificado Digital y Parámetros Fiscales ────────── -->
-                <div
-                    class="space-y-5 rounded-xs border border-border/80 bg-card p-5 shadow-xs sm:p-6"
-                >
-                    <div
-                        class="flex items-center justify-between border-b border-border/60 pb-3"
-                    >
-                        <div
-                            class="flex items-center gap-2.5 text-sm font-bold tracking-wider text-foreground uppercase"
-                        >
-                            <div
-                                class="rounded-xs bg-emerald-500/10 p-1.5 text-emerald-600"
-                            >
-                                <FileCheck class="size-4" />
-                            </div>
-                            <span
-                                >Certificado Digital (.pfx / .p12) & Parámetros
-                                Fiscales</span
-                            >
-                        </div>
-                        <span
-                            v-if="empresa.configuracion?.has_certificado"
-                            class="inline-flex items-center gap-1 rounded-xs border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-bold tracking-wider text-emerald-700 uppercase dark:text-emerald-300"
-                        >
-                            <Check class="size-3" /> Certificado Registrado
-                        </span>
-                    </div>
-
-                    <div
-                        class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"
-                    >
-                        <!-- Archivo Certificado -->
-                        <div class="space-y-1.5 sm:col-span-2">
-                            <Label class="text-xs font-semibold"
-                                >Archivo de Certificado Digital (.pfx /
-                                .p12)</Label
-                            >
-                            <label
-                                class="flex min-h-[72px] cursor-pointer flex-col items-center justify-center rounded-xs border border-dashed border-border bg-muted/20 p-3.5 text-center transition hover:bg-muted/40"
-                            >
-                                <Upload
-                                    class="mb-1 size-4 text-muted-foreground"
-                                />
-                                <span
-                                    class="max-w-[280px] truncate text-xs font-medium text-foreground"
+                                <Label class="text-xs font-semibold"
+                                    >Entorno de Envío</Label
                                 >
-                                    {{
-                                        archivoCertificadoNombre ||
-                                        (empresa.configuracion?.has_certificado
-                                            ? 'Cambiar archivo de certificado cargado'
-                                            : 'Seleccionar archivo (.pfx / .p12)')
-                                    }}
-                                </span>
-                                <input
-                                    type="file"
-                                    class="hidden"
-                                    accept=".pfx,.p12,.pem,.crt,.txt"
-                                    @change="onFileChange"
-                                />
-                            </label>
-                        </div>
+                                <div
+                                    class="flex h-9 w-fit rounded-xs border border-border p-0.5"
+                                    role="group"
+                                    aria-label="Entorno de envío"
+                                >
+                                    <button
+                                        type="button"
+                                        class="cursor-pointer rounded-xs px-3 text-xs font-bold transition"
+                                        :class="
+                                            formConfig.tipo_envio === 'beta'
+                                                ? 'bg-amber-500 text-white'
+                                                : 'text-muted-foreground hover:text-foreground'
+                                        "
+                                        :aria-pressed="
+                                            formConfig.tipo_envio === 'beta'
+                                        "
+                                        @click="formConfig.tipo_envio = 'beta'"
+                                    >
+                                        Pruebas
+                                    </button>
+                                    <button
+                                        type="button"
+                                        class="cursor-pointer rounded-xs px-3 text-xs font-bold transition"
+                                        :class="
+                                            formConfig.tipo_envio ===
+                                            'produccion'
+                                                ? 'bg-emerald-600 text-white'
+                                                : 'text-muted-foreground hover:text-foreground'
+                                        "
+                                        :aria-pressed="
+                                            formConfig.tipo_envio ===
+                                            'produccion'
+                                        "
+                                        @click="
+                                            formConfig.tipo_envio = 'produccion'
+                                        "
+                                    >
+                                        Producción
+                                    </button>
+                                </div>
+                            </div>
 
-                        <!-- Clave Certificado -->
-                        <div class="space-y-1.5">
-                            <div class="flex items-center justify-between">
+                            <div class="w-24 space-y-1">
                                 <Label
-                                    for="conf_cert_pass"
+                                    for="conf_igv"
                                     class="text-xs font-semibold"
-                                    >Contraseña Certificado</Label
+                                    >IGV (%)</Label
                                 >
-                                <span
-                                    v-if="
-                                        empresa.configuracion
-                                            ?.has_certificado_password
-                                    "
-                                    class="flex items-center gap-1 text-[10px] font-bold text-emerald-600"
-                                >
-                                    <CheckCircle2 class="size-3" /> Guardada
-                                </span>
+                                <Input
+                                    id="conf_igv"
+                                    v-model="formConfig.igv"
+                                    placeholder="18.00"
+                                    class="h-9 rounded-xs font-mono font-bold"
+                                />
                             </div>
-                            <Input
-                                id="conf_cert_pass"
-                                type="password"
-                                v-model="formConfig.certificado_password"
-                                :placeholder="
-                                    empresa.configuracion
-                                        ?.has_certificado_password
-                                        ? '•••••••••••• (Guardada)'
-                                        : 'Contraseña del archivo'
-                                "
-                                class="rounded-xs"
-                            />
-                        </div>
 
-                        <!-- Tasa de IGV -->
-                        <div class="space-y-1.5">
-                            <Label for="conf_igv" class="text-xs font-semibold"
-                                >Tasa de IGV (%)</Label
-                            >
-                            <Input
-                                id="conf_igv"
-                                v-model="formConfig.igv"
-                                placeholder="18.00"
-                                class="rounded-xs font-mono font-bold"
-                            />
-                        </div>
-
-                        <!-- Selector Entorno -->
-                        <div class="space-y-1.5 sm:col-span-2">
-                            <Label class="text-xs font-semibold"
-                                >Entorno de Envío SUNAT</Label
-                            >
-                            <div class="grid grid-cols-2 gap-2">
-                                <button
-                                    type="button"
-                                    class="cursor-pointer rounded-xs border p-2 text-center text-xs font-bold transition"
-                                    :class="
-                                        formConfig.tipo_envio === 'beta'
-                                            ? 'border-amber-500 bg-amber-50 text-amber-700 shadow-2xs dark:bg-amber-950/40 dark:text-amber-300'
-                                            : 'border-border bg-card text-muted-foreground hover:text-foreground'
-                                    "
-                                    @click="formConfig.tipo_envio = 'beta'"
+                            <div class="w-52 space-y-1">
+                                <Label
+                                    for="conf_cuenta_detraccion"
+                                    class="text-xs font-semibold"
+                                    >Cuenta de detracciones</Label
                                 >
-                                    Beta (Pruebas SUNAT)
-                                </button>
-                                <button
-                                    type="button"
-                                    class="cursor-pointer rounded-xs border p-2 text-center text-xs font-bold transition"
-                                    :class="
-                                        formConfig.tipo_envio === 'produccion'
-                                            ? 'border-emerald-500 bg-emerald-50 text-emerald-700 shadow-2xs dark:bg-emerald-950/40 dark:text-emerald-300'
-                                            : 'border-border bg-card text-muted-foreground hover:text-foreground'
+                                <Input
+                                    id="conf_cuenta_detraccion"
+                                    v-model="formConfig.cuenta_detraccion"
+                                    placeholder="Banco de la Nación"
+                                    maxlength="30"
+                                    class="h-9 rounded-xs font-mono"
+                                />
+                                <InputError
+                                    :message="
+                                        formConfig.errors.cuenta_detraccion
                                     "
-                                    @click="
-                                        formConfig.tipo_envio = 'produccion'
-                                    "
-                                >
-                                    Producción (Real)
-                                </button>
+                                />
                             </div>
-                        </div>
 
-                        <!-- Switches Activos FE y Guías -->
-                        <div
-                            class="flex flex-col justify-end space-y-2 sm:col-span-2"
-                        >
-                            <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                            <div
+                                class="flex h-9 flex-wrap items-center gap-x-4"
+                            >
                                 <label
-                                    class="flex cursor-pointer items-center gap-2 rounded-xs border border-border bg-muted/20 p-2 transition hover:bg-muted/40"
+                                    class="flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-foreground"
                                 >
                                     <input
                                         type="checkbox"
                                         v-model="formConfig.fe_activo"
-                                        class="size-4 rounded-none text-primary focus:ring-primary"
+                                        class="size-4"
                                     />
-                                    <span
-                                        class="text-xs font-semibold text-foreground"
-                                        >Facturación Electrónica</span
-                                    >
+                                    Facturación activa
                                 </label>
-
                                 <label
-                                    class="flex cursor-pointer items-center gap-2 rounded-xs border border-border bg-muted/20 p-2 transition hover:bg-muted/40"
+                                    class="flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-foreground"
                                 >
                                     <input
                                         type="checkbox"
                                         v-model="formConfig.guia_activo"
-                                        class="size-4 rounded-none text-primary focus:ring-primary"
+                                        class="size-4"
+                                    />
+                                    Guías de remisión
+                                </label>
+                            </div>
+                        </div>
+
+                        <InputError
+                            :message="formConfig.errors.metodo_emision"
+                        />
+                        <InputError :message="formConfig.errors.tipo_envio" />
+
+                        <p class="text-[11px] text-muted-foreground">
+                            {{
+                                metodosEmision.find(
+                                    (m) =>
+                                        m.valor === formConfig.metodo_emision,
+                                )?.detalle
+                            }}
+                            Los cambios se aplican al guardar.
+                        </p>
+
+                        <FacturacionPse
+                            v-if="formConfig.metodo_emision === 'pse'"
+                            :empresa-id="empresa.id"
+                            :pse="pse"
+                        />
+                    </div>
+
+                    <!-- ── Certificado propio y acceso SOL ───────────────────────────── -->
+                    <div
+                        v-show="formConfig.metodo_emision === 'certificado'"
+                        class="space-y-3 border-t border-border/60 pt-4"
+                    >
+                        <div
+                            class="flex flex-wrap items-center justify-between gap-2"
+                        >
+                            <div
+                                class="flex items-center gap-2 text-sm font-bold tracking-wider text-foreground uppercase"
+                            >
+                                <FileCheck class="size-4 text-emerald-600" />
+                                <span>Certificado Propio</span>
+                            </div>
+                            <span
+                                v-if="empresa.configuracion?.has_certificado"
+                                class="inline-flex items-center gap-1 rounded-xs border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-bold tracking-wider text-emerald-700 uppercase dark:text-emerald-300"
+                            >
+                                <Check class="size-3" /> Certificado Registrado
+                            </span>
+                        </div>
+
+                        <div
+                            class="grid grid-cols-1 items-start gap-3 sm:grid-cols-2 lg:grid-cols-4"
+                        >
+                            <div class="space-y-1">
+                                <Label
+                                    for="sol_user"
+                                    class="text-xs font-semibold"
+                                    >Usuario Secundario SOL</Label
+                                >
+                                <Input
+                                    id="sol_user"
+                                    v-model="formConfig.sol_usuario"
+                                    placeholder="Ej. MODDATOS"
+                                    class="h-9 rounded-xs font-mono uppercase"
+                                />
+                            </div>
+
+                            <div class="space-y-1">
+                                <Label
+                                    for="sol_pwd"
+                                    class="text-xs font-semibold"
+                                    >Clave SOL</Label
+                                >
+                                <Input
+                                    id="sol_pwd"
+                                    type="password"
+                                    v-model="formConfig.sol_clave"
+                                    :placeholder="
+                                        empresa.configuracion?.has_sol_clave
+                                            ? 'Guardada (vacío la conserva)'
+                                            : 'Ingresar clave SOL'
+                                    "
+                                    class="h-9 rounded-xs font-mono"
+                                />
+                            </div>
+
+                            <div class="space-y-1">
+                                <Label class="text-xs font-semibold"
+                                    >Certificado (.pfx / .p12)</Label
+                                >
+                                <label
+                                    class="flex h-9 cursor-pointer items-center gap-2 rounded-xs border border-dashed border-border bg-muted/20 px-3 transition hover:bg-muted/40"
+                                >
+                                    <Upload
+                                        class="size-4 shrink-0 text-muted-foreground"
                                     />
                                     <span
-                                        class="text-xs font-semibold text-foreground"
-                                        >Guías de Remisión</span
+                                        class="truncate text-xs font-medium text-foreground"
                                     >
+                                        {{
+                                            archivoCertificadoNombre ||
+                                            (empresa.configuracion
+                                                ?.has_certificado
+                                                ? 'Cambiar archivo cargado'
+                                                : 'Seleccionar archivo')
+                                        }}
+                                    </span>
+                                    <input
+                                        type="file"
+                                        class="hidden"
+                                        accept=".pfx,.p12,.pem,.crt,.txt"
+                                        @change="onFileChange"
+                                    />
                                 </label>
+                                <InputError
+                                    :message="formConfig.errors.certificado"
+                                />
+                            </div>
+
+                            <div class="space-y-1">
+                                <Label
+                                    for="conf_cert_pass"
+                                    class="text-xs font-semibold"
+                                    >Contraseña del Certificado</Label
+                                >
+                                <Input
+                                    id="conf_cert_pass"
+                                    type="password"
+                                    v-model="formConfig.certificado_password"
+                                    :placeholder="
+                                        empresa.configuracion
+                                            ?.has_certificado_password
+                                            ? 'Guardada (vacío la conserva)'
+                                            : 'Contraseña del archivo'
+                                    "
+                                    class="h-9 rounded-xs"
+                                />
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- ── API GRE (Guías de Remisión) ───────────────────────────────── -->
+                    <div class="space-y-3 border-t border-border/60 pt-4">
+                        <div
+                            class="flex items-center gap-2 text-sm font-bold tracking-wider text-foreground uppercase"
+                        >
+                            <Truck class="size-4 text-blue-500" />
+                            <span>API GRE (Guías de Remisión)</span>
+                        </div>
+
+                        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                            <div class="space-y-1">
+                                <Label
+                                    for="client_id_gre"
+                                    class="text-xs font-semibold"
+                                    >Client ID API GRE</Label
+                                >
+                                <Input
+                                    id="client_id_gre"
+                                    v-model="formConfig.client_id_gre"
+                                    placeholder="ID cliente GRE SUNAT"
+                                    class="h-9 rounded-xs font-mono"
+                                />
+                            </div>
+                            <div class="space-y-1">
+                                <Label
+                                    for="client_secret_gre"
+                                    class="text-xs font-semibold"
+                                    >Client Secret API GRE</Label
+                                >
+                                <Input
+                                    id="client_secret_gre"
+                                    type="password"
+                                    v-model="formConfig.client_secret_gre"
+                                    :placeholder="
+                                        empresa.configuracion
+                                            ?.has_client_secret_gre
+                                            ? 'Guardado (vacío lo conserva)'
+                                            : 'Ingresar Client Secret GRE'
+                                    "
+                                    class="h-9 rounded-xs font-mono"
+                                />
                             </div>
                         </div>
                     </div>
@@ -1816,43 +1729,35 @@ function deleteSerie(serie: Serie) {
 
                                 <!-- Acciones: Series + Editar + Eliminar -->
                                 <td class="px-5 py-4 text-right">
-                                    <div
-                                        class="flex items-center justify-end gap-1.5"
-                                    >
-                                        <!-- Botón Series de Comprobantes -->
-                                        <button
-                                            type="button"
-                                            class="inline-flex cursor-pointer items-center gap-1.5 rounded-xs border border-purple-200 bg-purple-50/60 px-2.5 py-1 text-xs font-bold text-purple-700 transition hover:bg-purple-100 dark:border-purple-900/60 dark:bg-purple-950/30 dark:text-purple-300"
-                                            title="Configurar Series de Comprobantes (Boletas, Facturas, Notas)"
-                                            @click="openSeriesModal(sucursal)"
+                                    <MenuAcciones :nombre="sucursal.nombre">
+                                        <DropdownMenuItem
+                                            @select="openSeriesModal(sucursal)"
                                         >
-                                            <Hash class="size-3.5" />
-                                            <span>Series</span>
-                                        </button>
-
-                                        <!-- Botón Editar Sucursal -->
-                                        <button
-                                            type="button"
-                                            class="flex size-8 cursor-pointer items-center justify-center rounded-xs border border-border text-muted-foreground transition hover:bg-muted hover:text-foreground"
-                                            title="Editar sucursal"
-                                            @click="openEditSucursal(sucursal)"
+                                            <Hash />
+                                            Series
+                                        </DropdownMenuItem>
+                                        <DropdownMenuItem
+                                            @select="openEditSucursal(sucursal)"
                                         >
-                                            <Pencil class="size-3.5" />
-                                        </button>
-
-                                        <!-- Botón Eliminar Sucursal (si no es principal) -->
-                                        <button
-                                            v-if="!sucursal.es_principal"
-                                            type="button"
-                                            class="flex size-8 cursor-pointer items-center justify-center rounded-xs border border-border text-muted-foreground transition hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/30"
-                                            title="Eliminar sucursal"
-                                            @click="
-                                                confirmDeleteSucursal(sucursal)
-                                            "
-                                        >
-                                            <Trash2 class="size-3.5" />
-                                        </button>
-                                    </div>
+                                            <Pencil />
+                                            Editar
+                                        </DropdownMenuItem>
+                                        <!-- La sede principal no se puede eliminar -->
+                                        <template v-if="!sucursal.es_principal">
+                                            <DropdownMenuSeparator />
+                                            <DropdownMenuItem
+                                                variant="destructive"
+                                                @select="
+                                                    confirmDeleteSucursal(
+                                                        sucursal,
+                                                    )
+                                                "
+                                            >
+                                                <Trash2 />
+                                                Eliminar
+                                            </DropdownMenuItem>
+                                        </template>
+                                    </MenuAcciones>
                                 </td>
                             </tr>
 
@@ -1958,12 +1863,9 @@ function deleteSerie(serie: Serie) {
                                         class="text-sm font-bold text-foreground"
                                     >
                                         {{
-                                            serie.tipo_documento === 'BOLETA'
-                                                ? 'Boleta de Venta'
-                                                : serie.tipo_documento ===
-                                                    'FACTURA'
-                                                  ? 'Factura Electrónica'
-                                                  : 'Nota de Venta'
+                                            nombreTipoDocumento(
+                                                serie.tipo_documento,
+                                            )
                                         }}
                                     </p>
                                     <span
@@ -2018,45 +1920,30 @@ function deleteSerie(serie: Serie) {
                             </div>
                         </div>
 
-                        <div class="flex shrink-0 items-center gap-1.5">
-                            <!-- Toggle Estado -->
-                            <button
-                                type="button"
-                                class="cursor-pointer rounded-xs border border-border px-2 py-1 text-xs font-semibold transition hover:bg-muted"
-                                :title="
-                                    serie.estado === 'activo'
-                                        ? 'Desactivar serie'
-                                        : 'Activar serie'
-                                "
-                                @click="toggleEstadoSerie(serie)"
+                        <MenuAcciones :nombre="serie.codigo_serie">
+                            <DropdownMenuItem @select="openEditSerie(serie)">
+                                <Pencil />
+                                Editar
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                                @select="toggleEstadoSerie(serie)"
                             >
+                                <Power />
                                 {{
                                     serie.estado === 'activo'
                                         ? 'Desactivar'
                                         : 'Activar'
                                 }}
-                            </button>
-
-                            <!-- Editar Serie -->
-                            <button
-                                type="button"
-                                class="flex size-8 cursor-pointer items-center justify-center rounded-xs border border-border text-muted-foreground transition hover:bg-muted hover:text-foreground"
-                                title="Editar serie"
-                                @click="openEditSerie(serie)"
+                            </DropdownMenuItem>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem
+                                variant="destructive"
+                                @select="deleteSerie(serie)"
                             >
-                                <Pencil class="size-3.5" />
-                            </button>
-
-                            <!-- Eliminar Serie -->
-                            <button
-                                type="button"
-                                class="flex size-8 cursor-pointer items-center justify-center rounded-xs border border-border text-muted-foreground transition hover:bg-rose-50 hover:text-rose-600"
-                                title="Eliminar serie"
-                                @click="deleteSerie(serie)"
-                            >
-                                <Trash2 class="size-3.5" />
-                            </button>
-                        </div>
+                                <Trash2 />
+                                Eliminar
+                            </DropdownMenuItem>
+                        </MenuAcciones>
                     </div>
                 </div>
             </div>
@@ -2114,6 +2001,13 @@ function deleteSerie(serie: Serie) {
                             placeholder="Selecciona tipo de comprobante"
                             @update:model-value="autoGenerarCodigoSerie"
                         />
+                        <p
+                            v-if="esNotaDeAjuste"
+                            class="text-[11px] text-muted-foreground"
+                        >
+                            Usa una serie que empiece con F para corregir
+                            facturas y otra con B para boletas.
+                        </p>
                     </div>
 
                     <!-- Código de Serie y Correlativo -->

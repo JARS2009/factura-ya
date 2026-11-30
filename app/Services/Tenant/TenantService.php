@@ -22,6 +22,10 @@ use Throwable;
 
 class TenantService
 {
+    public function __construct(
+        private readonly TenantPlanService $planService,
+    ) {}
+
     /**
      * @return LengthAwarePaginator<int, Tenant>
      */
@@ -57,6 +61,7 @@ class TenantService
      * central. Devuelve arreglos planos y solo con columnas seguras de mostrar.
      *
      * @return array{
+     *     comprobantes_usados: int,
      *     usuarios: list<array{id: int, role_id: int|null, name: string, email: string, num_doc: string|null, rol: string|null, is_active: bool}>,
      *     roles: list<array{id: int, name: string, slug: string}>,
      *     empresas: list<array{id: int, nombre: string, razon_social: string|null, ruc: string, sucursales_count: int, is_active: bool}>
@@ -65,6 +70,7 @@ class TenantService
     public function obtenerDetalle(Tenant $tenant): array
     {
         return $tenant->run(fn (): array => [
+            'comprobantes_usados' => $this->planService->cupoComprobantes($tenant)['usados'],
             'usuarios' => User::query()
                 ->with('role')
                 ->orderBy('name')
@@ -119,6 +125,10 @@ class TenantService
             'name' => $dto->name,
             'email' => $dto->email,
             'is_active' => $dto->is_active,
+            'expires_at' => $dto->expires_at,
+            'max_users' => $dto->max_users,
+            'max_companies' => $dto->max_companies,
+            'max_documents' => $dto->max_documents,
         ]);
 
         try {
@@ -167,6 +177,8 @@ class TenantService
 
     public function crearUsuario(Tenant $tenant, CreateUserDTO $dto): User
     {
+        $this->planService->exigirCupoDeUsuario($tenant);
+
         return $tenant->run(fn (): User => User::create([
             ...$dto->toArray(),
             'email' => strtolower($dto->email),

@@ -14,6 +14,15 @@ export function initializeFlashToast(): void {
         toast[data.type](data.message);
     });
 
+    // Límite del plan del cliente: puede llegar de cualquier formulario o botón.
+    router.on('error', (event) => {
+        const limite = event.detail.errors.limite;
+
+        if (limite) {
+            toast.error(limite);
+        }
+    });
+
     // Mensajes `->with('success' | 'error', ...)` de los controladores (prop compartida `flash`).
     router.on('success', (event) => {
         const flash = event.detail.page.props.flash as

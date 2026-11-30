@@ -19,6 +19,9 @@ final readonly class UpdateConfiguracionEmpresaDTO
         public bool $guia_activo = false,
         public string $igv = '18.00',
         public string $tipo_documento_emisor = '6',
+        // null = no viene en el formulario: no se modifica lo guardado
+        public ?string $metodo_emision = null,
+        public ?string $cuenta_detraccion = null,
     ) {}
 
     /** @param array<string, mixed> $data */
@@ -37,6 +40,8 @@ final readonly class UpdateConfiguracionEmpresaDTO
             guia_activo: (bool) ($data['guia_activo'] ?? false),
             igv: (string) ($data['igv'] ?? '18.00'),
             tipo_documento_emisor: (string) ($data['tipo_documento_emisor'] ?? '6'),
+            metodo_emision: $data['metodo_emision'] ?? null,
+            cuenta_detraccion: $data['cuenta_detraccion'] ?? null,
         );
     }
 

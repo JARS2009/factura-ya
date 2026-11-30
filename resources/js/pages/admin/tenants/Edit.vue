@@ -1,4 +1,9 @@
 <script setup lang="ts">
+import MenuAcciones from '@/components/shared/MenuAcciones.vue';
+import {
+    DropdownMenuItem,
+    DropdownMenuSeparator,
+} from '@/components/ui/dropdown-menu';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/vue3';
 import {
     ArrowLeft,
@@ -14,7 +19,9 @@ import {
     Trash2,
     Users,
 } from '@lucide/vue';
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
+import TenantDocumentQuotaFields from '@/components/admin/TenantDocumentQuotaFields.vue';
+import TenantPlanFields from '@/components/admin/TenantPlanFields.vue';
 import TenantUserFormModal from '@/components/admin/TenantUserFormModal.vue';
 import ConfirmDialog from '@/components/shared/ConfirmDialog.vue';
 import { Badge } from '@/components/ui/badge';
@@ -41,13 +48,27 @@ const props = defineProps<{
     usuarios: TenantUsuario[];
     roles: TenantRole[];
     empresas: TenantEmpresa[];
+    comprobantes_usados: number;
 }>();
 
 const form = useForm({
     name: props.tenant.name ?? '',
     email: props.tenant.email ?? '',
     is_active: props.tenant.is_active,
+    expires_at: props.tenant.expires_at ?? '',
+    max_users: (props.tenant.max_users ?? '') as number | string,
+    max_companies: (props.tenant.max_companies ?? '') as number | string,
+    document_plan: (props.tenant.max_documents === null
+        ? 'unlimited'
+        : 'limited') as 'unlimited' | 'limited',
+    max_documents: (props.tenant.max_documents ?? '') as number | string,
 });
+
+const sinCupoDeUsuarios = computed(
+    () =>
+        props.tenant.max_users !== null &&
+        props.usuarios.length >= props.tenant.max_users,
+);
 
 const page = usePage();
 
@@ -159,7 +180,11 @@ function confirmDeleteUser(): void {
                 </div>
                 <p class="text-xs text-muted-foreground">
                     Administra los datos generales, estado y cuentas de acceso
-                    de <span class="font-semibold text-foreground">{{ tenant.name }}</span>.
+                    de
+                    <span class="font-semibold text-foreground">{{
+                        tenant.name
+                    }}</span
+                    >.
                 </p>
             </div>
 
@@ -252,6 +277,24 @@ function confirmDeleteUser(): void {
                             </p>
                         </div>
 
+                        <TenantPlanFields
+                            v-model:expires-at="form.expires_at"
+                            v-model:max-users="form.max_users"
+                            v-model:max-companies="form.max_companies"
+                            :errors="form.errors"
+                            :vencimiento-actual="tenant.expires_at"
+                            :usuarios="usuarios.length"
+                            :empresas="empresas.length"
+                        />
+
+                        <TenantDocumentQuotaFields
+                            v-model:plan="form.document_plan"
+                            v-model:maximo="form.max_documents"
+                            :errors="form.errors"
+                            :total-actual="tenant.max_documents"
+                            :usados="comprobantes_usados"
+                        />
+
                         <div class="pt-1">
                             <label
                                 class="inline-flex cursor-pointer items-center gap-2 select-none"
@@ -320,12 +363,22 @@ function confirmDeleteUser(): void {
                         </div>
                         <CardDescription class="text-xs text-muted-foreground">
                             Cuentas registradas en este cliente.
+                            <span v-if="tenant.max_users !== null">
+                                {{ usuarios.length }} de {{ tenant.max_users }}
+                                permitidas.
+                            </span>
                         </CardDescription>
                     </div>
                     <Button
                         type="button"
                         size="sm"
                         class="gap-1.5 rounded-xs"
+                        :disabled="sinCupoDeUsuarios"
+                        :title="
+                            sinCupoDeUsuarios
+                                ? 'Límite alcanzado: amplíalo para agregar más'
+                                : undefined
+                        "
                         @click="openCreateUser"
                     >
                         <Plus class="size-3.5" />
@@ -381,53 +434,34 @@ function confirmDeleteUser(): void {
                                     </Badge>
                                 </td>
                                 <td class="px-4 py-2.5 text-right">
-                                    <div
-                                        class="inline-flex items-center justify-end gap-1"
-                                    >
-                                        <Button
-                                            type="button"
-                                            variant="ghost"
-                                            size="icon"
-                                            class="size-7 rounded-xs"
-                                            title="Editar usuario"
-                                            @click="openEditUser(usuario)"
+                                    <MenuAcciones :nombre="usuario.name">
+                                        <DropdownMenuItem
+                                            @select="openEditUser(usuario)"
                                         >
-                                            <Pencil class="size-3.5" />
-                                        </Button>
-                                        <Button
-                                            type="button"
-                                            variant="ghost"
-                                            size="icon"
-                                            class="size-7 rounded-xs"
-                                            :title="
-                                                usuario.is_active
-                                                    ? 'Desactivar usuario'
-                                                    : 'Activar usuario'
-                                            "
-                                            @click="
+                                            <Pencil />
+                                            Editar
+                                        </DropdownMenuItem>
+                                        <DropdownMenuItem
+                                            @select="
                                                 toggleUsuarioActivo(usuario)
                                             "
                                         >
-                                            <Power
-                                                :class="[
-                                                    'size-3.5',
-                                                    usuario.is_active
-                                                        ? 'text-emerald-600 dark:text-emerald-400'
-                                                        : 'text-muted-foreground',
-                                                ]"
-                                            />
-                                        </Button>
-                                        <Button
-                                            type="button"
-                                            variant="ghost"
-                                            size="icon"
-                                            class="size-7 rounded-xs text-destructive hover:text-destructive"
-                                            title="Eliminar usuario"
-                                            @click="openDeleteUser(usuario)"
+                                            <Power />
+                                            {{
+                                                usuario.is_active
+                                                    ? 'Desactivar'
+                                                    : 'Activar'
+                                            }}
+                                        </DropdownMenuItem>
+                                        <DropdownMenuSeparator />
+                                        <DropdownMenuItem
+                                            variant="destructive"
+                                            @select="openDeleteUser(usuario)"
                                         >
-                                            <Trash2 class="size-3.5" />
-                                        </Button>
-                                    </div>
+                                            <Trash2 />
+                                            Eliminar
+                                        </DropdownMenuItem>
+                                    </MenuAcciones>
                                 </td>
                             </tr>
                             <tr v-if="usuarios.length === 0">

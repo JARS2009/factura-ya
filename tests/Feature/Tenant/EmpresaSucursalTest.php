@@ -122,6 +122,19 @@ class EmpresaSucursalTest extends TenantTestCase
             ->assertSessionHasNoErrors();
     }
 
+    public function test_series_can_be_registered_for_every_document_type(): void
+    {
+        $sucursal = Sucursal::factory()->create();
+        $this->actuarComo($this->usuario(), $sucursal);
+
+        foreach (['BOLETA' => 'B001', 'FACTURA' => 'F001', 'NOTA_VENTA' => 'NV01', 'GUIA_REMISION' => 'T001', 'NOTA_CREDITO' => 'FC01', 'NOTA_DEBITO' => 'FD01'] as $tipo => $codigo) {
+            $this->post("/sucursales/{$sucursal->id}/series", ['tipo_documento' => $tipo, 'codigo_serie' => $codigo, 'numero_actual' => 1])
+                ->assertSessionHasNoErrors();
+        }
+
+        $this->assertSame(6, $sucursal->series()->count());
+    }
+
     public function test_a_series_can_only_be_changed_through_its_own_branch(): void
     {
         $sucursal = Sucursal::factory()->create();

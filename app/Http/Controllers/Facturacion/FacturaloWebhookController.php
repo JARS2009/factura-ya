@@ -1,0 +1,105 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Controllers\Facturacion;
+
+use App\Http\Controllers\Controller;
+use App\Models\Comprobante;
+use App\Models\ConfiguracionEmpresa;
+use App\Services\Facturacion\FacturacionService;
+use App\Services\Facturacion\Pse\FacturaloEmisionService;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+
+/**
+ * Respuestas diferidas de Facturalo. No hay sesión: se confía solo en la firma HMAC.
+ * Repetir un evento no cambia nada, porque solo se actualizan comprobantes pendientes.
+ */
+class FacturaloWebhookController extends Controller
+{
+    public function __construct(
+        private readonly FacturacionService $facturacion,
+        private readonly FacturaloEmisionService $pse,
+    ) {}
+
+    public function __invoke(Request $request, int $empresa, string $entorno): JsonResponse
+    {
+        $entornoLocal = $entorno === 'prod' ? ConfiguracionEmpresa::ENVIO_PRODUCCION : ConfiguracionEmpresa::ENVIO_BETA;
+        $configuracion = ConfiguracionEmpresa::query()->where('empresa_id', $empresa)->first();
+        $secreto = $configuracion?->webhookSecretFacturalo($entornoLocal);
+        $firma = (string) $request->header('X-Facturalo-Firma');
+
+        // La firma se calcula sobre el cuerpo crudo, antes de interpretar el JSON.
+        if (! $secreto || $firma === '' || ! hash_equals(hash_hmac('sha256', $request->getContent(), $secreto), $firma)) {
+            return response()->json(['message' => 'Firma inválida.'], 401);
+        }
+
+        $evento = $request->json()->all();
+
+        if (($evento['entorno'] ?? null) !== $entorno) {
+            return response()->json(['message' => 'Evento inválido.'], 422);
+        }
+
+        $tipo = (string) ($evento['evento'] ?? '');
+
+        if (! in_array($tipo, ['documento.sunat.respuesta', 'documento.error'], true)) {
+            return response()->json(['received' => true]);
+        }
+
+        $comprobante = $this->buscarComprobante($empresa, $entornoLocal, (array) ($evento['documento'] ?? []));
+
+        if (! $comprobante) {
+            // Pudo llegar antes de guardar la respuesta síncrona: Facturalo lo reintentará.
+            return response()->json(['message' => 'Documento no encontrado.'], 404);
+        }
+
+        if ($comprobante->estado === Comprobante::ESTADO_PENDIENTE) {
+            if ($tipo === 'documento.error') {
+                $comprobante->update(['sunat_mensaje' => mb_substr((string) ($evento['error']['mensaje'] ?? 'Error en Facturalo.'), 0, 500)]);
+            } else {
+                $this->facturacion->aplicarResultado($comprobante, $this->pse->interpretar(
+                    $evento,
+                    '',
+                    $comprobante,
+                    (string) $configuracion->tokenFacturalo($entornoLocal),
+                ));
+            }
+        }
+
+        return response()->json(['received' => true]);
+    }
+
+    /** @param array<string, mixed> $documento */
+    private function buscarComprobante(int $empresaId, string $entorno, array $documento): ?Comprobante
+    {
+        $base = Comprobante::query()
+            ->where('empresa_id', $empresaId)
+            ->where('entorno', $entorno)
+            ->where('metodo_emision', ConfiguracionEmpresa::METODO_PSE);
+
+        if (! empty($documento['id'])) {
+            if ($porId = (clone $base)->where('facturalo_documento_id', $documento['id'])->first()) {
+                return $porId;
+            }
+        }
+
+        if (empty($documento['serie']) || empty($documento['correlativo']) || empty($documento['tipo'])) {
+            return null;
+        }
+
+        // Tras un timeout el comprobante pendiente todavía no conoce el id de Facturalo.
+        $comprobante = $base
+            ->whereNull('facturalo_documento_id')
+            ->where('tipo_documento', $documento['tipo'] === 'FACTURA' ? Comprobante::TIPO_FACTURA : Comprobante::TIPO_BOLETA)
+            ->where('serie', $documento['serie'])
+            ->where('correlativo', (int) $documento['correlativo'])
+            ->first();
+
+        if ($comprobante && ! empty($documento['id'])) {
+            $comprobante->update(['facturalo_documento_id' => $documento['id']]);
+        }
+
+        return $comprobante;
+    }
+}

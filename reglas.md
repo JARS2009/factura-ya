@@ -81,6 +81,17 @@ php artisan tenants:migrate
 Producción usa PostgreSQL y las pruebas usan SQLite. Usa `whereLike()` / `orWhereLike()`
 (no `ilike`) y evita funciones exclusivas de un motor.
 
+### 2.6 Plan del cliente
+
+Cada tenant tiene fecha de vencimiento (`expires_at`), `max_users` y `max_companies`,
+configurables desde el panel central. Vacío significa sin límite. Además `max_documents` es
+la bolsa prepago de boletas y facturas (vacío = ilimitado); lo gastado se cuenta en la tabla
+`document_usage` de cada tenant.
+
+- Pasado el día de vencimiento, `EnsureTenantIsActive` bloquea el subdominio.
+- Todo código que cree o restaure usuarios o empresas debe pasar antes por
+  `TenantPlanService` (`exigirCupoDeUsuario` / `exigirCupoDeEmpresa`).
+
 ---
 
 ## 3. Roles y permisos
@@ -215,6 +226,9 @@ sucursal permitida, no solo la activa; se protege con `puedeGestionarEmpresa()` 
 - Las páginas usan el layout de la aplicación (sidebar y apariencia); no crear layouts paralelos.
 - Colores con las variables del tema (`bg-primary`, `text-primary`…), nunca un color de marca
   fijo: el usuario puede personalizarlo.
+- Las acciones sobre un registro (editar, activar, eliminar…) van en el botón «Acciones» con
+  desplegable (`components/shared/MenuAcciones.vue`), nunca como íconos sueltos en la fila o
+  tarjeta.
 
 ---
 
@@ -222,8 +236,10 @@ sucursal permitida, no solo la activa; se protege con `puedeGestionarEmpresa()` 
 
 - **Correlativos:** el número sale de `Serie::incrementNumber()`, dentro de la misma
   transacción que crea el comprobante. Nunca `max(numero) + 1` ni un número enviado por el cliente.
+  Ese método descuenta la bolsa de comprobantes: no reservar números por otra vía.
 - **Serie correcta:** la serie debe ser de la sucursal activa, del tipo de comprobante
-  (`NOTA_VENTA`, `BOLETA`, `FACTURA`) y estar `activo`.
+  (`BOLETA`, `FACTURA`, `NOTA_VENTA`, `GUIA_REMISION`, `NOTA_CREDITO`,
+  `NOTA_DEBITO`) y estar `activo`.
 - **IGV:** sale de la configuración de la empresa dueña de la sucursal
   (`$sucursal->empresa->configuracion->igv`), no de un 18 escrito en el código.
 - **Totales:** se calculan en el servidor. Los importes del frontend son solo informativos.
@@ -233,6 +249,25 @@ sucursal permitida, no solo la activa; se protege con `puedeGestionarEmpresa()` 
 - **Credenciales SUNAT:** claves y certificado van cifrados y en `$hidden`. Nunca se envían al
   navegador ni se escriben en logs; un campo vacío conserva el valor guardado.
 - **Datos del emisor:** ubigeo, dirección y código de establecimiento salen de la sucursal.
+
+### 6.1 Método de emisión
+
+Cada empresa elige `metodo_emision` (`certificado` o `pse`, con Facturalo) y `tipo_envio`
+(`beta` o `produccion`), que vale para ambos métodos. Producción por PSE exige el Alta PSE
+vigente. Los tokens de Facturalo van cifrados y nunca se envían al navegador; la Clave SOL
+del Alta PSE no se guarda.
+
+- `FacturacionService` registra el comprobante y es el único que elige emisor
+  (`emisorPara()`): `SunatService` (Greenter) o `Pse\FacturaloEmisionService`, ambos con el
+  contrato `EmisorComprobante`. Cada uno tiene su controlador, request y rutas.
+- Un cambio de importes va en `App\Traits\SunatTrait` y en su copia de vista previa
+  `resources/js/lib/facturacion.ts`.
+- El comprobante guarda método, entorno y `datos_emision`; un reintento envía lo mismo.
+- `aceptado`: correlativo y bolsa consumidos. `rechazado`: el número no se reutiliza y la
+  bolsa se devuelve. `pendiente` (sin respuesta definitiva): se reintenta con el mismo número,
+  y mientras exista no se puede cambiar el método de la empresa.
+- Las pruebas sustituyen `SunatTransporte` y usan `Http::fake()`: nunca llaman a SUNAT ni a
+  Facturalo.
 
 ---
 
@@ -279,9 +314,14 @@ Cada módulo con datos de sucursal debe cubrir:
 | ConfiguracionEmpresa | De empresa          | —                   | A través de su empresa                                    |
 | Sucursal             | De empresa          | —                   | `puedeGestionarEmpresa()`; baja solo `super-admin`        |
 | Serie                | De sucursal         | ✅                  | Empresa de la sucursal + `scopeBindings()`                |
+| Comprobante          | De sucursal         | ✅                  | `context` + `sucursal.owns`; emite cualquier rol          |
+| ComprobanteDetalle   | Indirecta           | ✅                  | A través de su comprobante                                |
 | User                 | Catálogo del tenant | —                   | `rol:super-admin`                                         |
 | Role                 | Catálogo del tenant | —                   | Sembrado, sin edición                                     |
 | Tenant               | Central             | —                   | Solo `admin.CENTRAL_DOMAIN`                               |
+| MetodoPago           | Catálogo del tenant | —                   | `rol:super-admin,administrador` (menú Configuración)      |
+| Producto             | Catálogo del tenant | —                   | `rol:super-admin,administrador` (menú Configuración)      |
+| Cliente              | Catálogo del tenant | —                   | `rol:super-admin,administrador` (menú Configuración)      |
 
 ---
 

@@ -7,8 +7,10 @@ use App\DTOs\User\UpdateUserDTO;
 use App\Models\Empresa;
 use App\Models\Role;
 use App\Models\Sucursal;
+use App\Models\Tenant;
 use App\Models\User;
 use App\Services\Sunat\ApiPeruService;
+use App\Services\Tenant\TenantPlanService;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
@@ -18,6 +20,7 @@ class UserService
 {
     public function __construct(
         private readonly ApiPeruService $apiPeruService,
+        private readonly TenantPlanService $planService,
     ) {}
 
     /** @return LengthAwarePaginator<int, User> */
@@ -58,6 +61,8 @@ class UserService
 
     public function restaurar(User $user): User
     {
+        $this->exigirCupo();
+
         $user->restore();
 
         return $user;
@@ -72,6 +77,8 @@ class UserService
 
     public function crear(CreateUserDTO $dto): User
     {
+        $this->exigirCupo();
+
         return DB::transaction(function () use ($dto): User {
             return User::create($dto->toArray());
         });
@@ -84,6 +91,15 @@ class UserService
 
             return $user->fresh(['role']);
         });
+    }
+
+    private function exigirCupo(): void
+    {
+        $tenant = tenant();
+
+        if ($tenant instanceof Tenant) {
+            $this->planService->exigirCupoDeUsuario($tenant);
+        }
     }
 
     public function eliminar(User $user): void

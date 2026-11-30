@@ -8,8 +8,10 @@ use App\DTOs\Empresa\UpdateEmpresaDTO;
 use App\Models\ConfiguracionEmpresa;
 use App\Models\Empresa;
 use App\Models\Sucursal;
+use App\Models\Tenant;
 use App\Models\User;
 use App\Services\Sunat\ApiPeruService;
+use App\Services\Tenant\TenantPlanService;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -20,6 +22,7 @@ class EmpresaService
 {
     public function __construct(
         private readonly ApiPeruService $apiPeruService,
+        private readonly TenantPlanService $planService,
     ) {}
 
     /**
@@ -50,6 +53,8 @@ class EmpresaService
 
     public function crear(CreateEmpresaDTO $dto): Empresa
     {
+        $this->exigirCupo();
+
         return DB::transaction(function () use ($dto): Empresa {
             $empresa = Empresa::create($dto->toArray());
 
@@ -159,6 +164,11 @@ class EmpresaService
             ? Empresa::withTrashed()->findOrFail($empresa)
             : $empresa;
 
+        // Reactivar una empresa que no está eliminada no ocupa un cupo nuevo.
+        if ($empresaModel->trashed()) {
+            $this->exigirCupo();
+        }
+
         return DB::transaction(function () use ($empresaModel, $datos, $user): Empresa {
             if ($empresaModel->trashed()) {
                 $empresaModel->restore();
@@ -230,6 +240,15 @@ class EmpresaService
 
             return $empresaModel->fresh(['configuracion', 'sucursales']);
         });
+    }
+
+    private function exigirCupo(): void
+    {
+        $tenant = tenant();
+
+        if ($tenant instanceof Tenant) {
+            $this->planService->exigirCupoDeEmpresa($tenant);
+        }
     }
 
     /**

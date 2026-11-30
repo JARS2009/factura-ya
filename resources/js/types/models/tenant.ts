@@ -11,6 +11,12 @@ export interface Tenant {
     name: string | null;
     email: string | null;
     is_active: boolean;
+    /** `YYYY-MM-DD`; null en clientes sin vencimiento. */
+    expires_at: string | null;
+    max_users: number | null;
+    max_companies: number | null;
+    /** Bolsa de boletas y facturas; null = ilimitado. */
+    max_documents: number | null;
     data: Record<string, unknown> | null;
     created_at: string;
     updated_at: string;

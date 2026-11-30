@@ -7,6 +7,8 @@ export type BreadcrumbItem = {
 };
 
 export type NavItem = {
+    /** Prefijo que también marca el ítem como activo. */
+    activeUrl?: string;
     title: string;
     href: NonNullable<InertiaLinkProps['href']>;
     icon?: LucideIcon;

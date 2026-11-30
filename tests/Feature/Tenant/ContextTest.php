@@ -28,6 +28,16 @@ class ContextTest extends TenantTestCase
             ->assertSessionHas('sucursal_activa_id', $sucursal->id);
     }
 
+    public function test_asking_to_change_context_shows_the_selector_even_with_a_single_option(): void
+    {
+        $this->actuarComo($this->usuario())
+            ->post('/context/cambiar')
+            ->assertRedirect(route('context.select', ['elegir' => 1]));
+
+        $this->get('/context/select?elegir=1')
+            ->assertInertia(fn (Assert $page) => $page->component('context/Select'));
+    }
+
     public function test_an_operator_only_sees_assigned_companies_and_branches(): void
     {
         $asignada = Sucursal::factory()->create();
