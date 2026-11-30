@@ -6,6 +6,7 @@ use App\Models\Empresa;
 use App\Models\Tenant;
 use App\Models\User;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Inertia\Middleware;
 
 class HandleInertiaRequests extends Middleware
@@ -54,6 +55,8 @@ class HandleInertiaRequests extends Middleware
             'sidebarOpen' => $request->cookie('sidebar_state') === 'true',
             // Contexto de empresa + sucursal activa, disponible en todas las páginas del tenant
             'contexto' => fn (): ?array => ! $isCentral && $user ? $this->contexto($user) : null,
+            // Cupo de comprobantes y vencimiento del plan del tenant
+            'plan' => fn (): ?array => ! $isCentral && $user ? $this->plan() : null,
             'flash' => [
                 'success' => fn () => $request->session()->get('success'),
                 'error' => fn () => $request->session()->get('error'),
@@ -99,6 +102,33 @@ class HandleInertiaRequests extends Middleware
             'tiene_multiples_contextos' => $user->veeTodoElTenant()
                 || $user->empresas()->count() > 1
                 || $user->sucursales()->count() > 1,
+        ];
+    }
+
+    /**
+     * @return array{
+     *     comprobantes_usados: int,
+     *     comprobantes_maximo: int|null,
+     *     comprobantes_restantes: int|null,
+     *     expires_at: string|null,
+     *     dias_restantes: int|null,
+     * }
+     */
+    private function plan(): array
+    {
+        /** @var Tenant $tenant */
+        $tenant = tenant();
+        $usados = (int) DB::table('document_usage')->value('used');
+        $maximo = $tenant->max_documents;
+
+        return [
+            'comprobantes_usados' => $usados,
+            'comprobantes_maximo' => $maximo,
+            'comprobantes_restantes' => $maximo !== null ? max(0, $maximo - $usados) : null,
+            'expires_at' => $tenant->expires_at?->format('Y-m-d'),
+            'dias_restantes' => $tenant->expires_at !== null
+                ? (int) today()->diffInDays($tenant->expires_at, false)
+                : null,
         ];
     }
 }

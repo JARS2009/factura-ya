@@ -2,9 +2,6 @@
 import {
     CheckCircle2,
     Clock,
-    FileArchive,
-    FileCode,
-    FileText,
     Loader2,
     Printer,
     RefreshCw,
@@ -134,17 +131,32 @@ const estado = computed(() => {
                         target="_blank"
                         rel="noopener"
                     >
-                        <FileText class="size-4" /> PDF A4
+                        <img
+                            src="/pdf.svg"
+                            alt="PDF"
+                            class="size-5 object-contain"
+                        />
+                        PDF A4
                     </a>
                 </Button>
                 <Button v-if="comprobante.xml_url" as-child variant="outline">
                     <a :href="comprobante.xml_url" download>
-                        <FileCode class="size-4" /> XML
+                        <img
+                            src="/xml_cpe.svg"
+                            alt="XML"
+                            class="size-5 object-contain"
+                        />
+                        XML
                     </a>
                 </Button>
                 <Button v-if="comprobante.cdr_url" as-child variant="outline">
                     <a :href="comprobante.cdr_url" download>
-                        <FileArchive class="size-4" /> CDR
+                        <img
+                            src="/cdr.svg"
+                            alt="CDR"
+                            class="size-5 object-contain"
+                        />
+                        CDR
                     </a>
                 </Button>
                 <Button

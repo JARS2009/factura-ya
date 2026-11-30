@@ -535,30 +535,30 @@ async function consultarBaja(voidedId: number): Promise<void> {
                     {{ resumen.anulados }}
                 </div>
             </div>
-            <div class="rounded-xs border p-3 shadow-xs">
+            <div class="rounded-xs border border-sky-500/20 bg-sky-500/5 p-3 shadow-xs">
                 <div class="flex items-center gap-1">
-                    <Receipt class="size-3 text-indigo-600" />
+                    <Receipt class="size-3 text-sky-600" />
                     <span
-                        class="text-[10px] font-bold tracking-wider text-indigo-700 uppercase dark:text-indigo-400"
+                        class="text-[10px] font-bold tracking-wider text-sky-700 uppercase dark:text-sky-400"
                         >Boletas</span
                     >
                 </div>
                 <div
-                    class="mt-0.5 font-mono text-xl font-black text-indigo-700 dark:text-indigo-400"
+                    class="mt-0.5 font-mono text-xl font-black text-sky-700 dark:text-sky-400"
                 >
                     {{ resumen.boletas }}
                 </div>
             </div>
-            <div class="rounded-xs border p-3 shadow-xs">
+            <div class="rounded-xs border border-purple-500/20 bg-purple-500/5 p-3 shadow-xs">
                 <div class="flex items-center gap-1">
-                    <FileText class="size-3 text-violet-600" />
+                    <FileText class="size-3 text-purple-600" />
                     <span
-                        class="text-[10px] font-bold tracking-wider text-violet-700 uppercase dark:text-violet-400"
+                        class="text-[10px] font-bold tracking-wider text-purple-700 uppercase dark:text-purple-400"
                         >Facturas</span
                     >
                 </div>
                 <div
-                    class="mt-0.5 font-mono text-xl font-black text-violet-700 dark:text-violet-400"
+                    class="mt-0.5 font-mono text-xl font-black text-purple-700 dark:text-purple-400"
                 >
                     {{ resumen.facturas }}
                 </div>
@@ -756,13 +756,18 @@ async function consultarBaja(voidedId: number): Promise<void> {
                         <td class="px-3 py-2.5">
                             <Badge
                                 variant="outline"
-                                class="rounded-xs text-[10px] font-bold"
+                                class="inline-flex items-center gap-1 rounded-xs text-[10px] font-bold"
                                 :class="
                                     c.tipo_documento === '01'
-                                        ? 'border-violet-500/20 bg-violet-500/10 text-violet-700 dark:text-violet-400'
-                                        : 'border-indigo-500/20 bg-indigo-500/10 text-indigo-700 dark:text-indigo-400'
+                                        ? 'border-purple-500/30 bg-purple-500/15 text-purple-700 dark:text-purple-300'
+                                        : 'border-sky-500/30 bg-sky-500/15 text-sky-700 dark:text-sky-300'
                                 "
                             >
+                                <FileText
+                                    v-if="c.tipo_documento === '01'"
+                                    class="size-3"
+                                />
+                                <Receipt v-else class="size-3" />
                                 {{ c.tipo_label }}
                             </Badge>
                         </td>

@@ -36,6 +36,13 @@ declare module '@inertiajs/core' {
                 sucursal_nombre: string | null;
                 tiene_multiples_contextos: boolean;
             } | null;
+            plan?: {
+                comprobantes_usados: number;
+                comprobantes_maximo: number | null;
+                comprobantes_restantes: number | null;
+                expires_at: string | null;
+                dias_restantes: number | null;
+            } | null;
             [key: string]: unknown;
         };
     }
