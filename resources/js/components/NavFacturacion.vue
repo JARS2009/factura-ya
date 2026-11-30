@@ -8,6 +8,7 @@ import {
     ReceiptText,
     Truck,
 } from '@lucide/vue';
+import { computed } from 'vue';
 import {
     Collapsible,
     CollapsibleContent,
@@ -23,6 +24,12 @@ import {
 import { useCurrentUrl } from '@/composables/useCurrentUrl';
 
 const { isCurrentUrl } = useCurrentUrl();
+
+const enFacturacion = computed(
+    () =>
+        isCurrentUrl('/facturacion/comprobantes') ||
+        isCurrentUrl('/facturacion/emitir'),
+);
 
 // Las entradas sin `href` todavía no tienen pantalla.
 interface Opcion {
@@ -61,16 +68,18 @@ const grupos: { titulo: string | null; opciones: Opcion[] }[] = [
     <Collapsible
         as-child
         class="group/facturacion"
-        :default-open="
-            isCurrentUrl('/facturacion/comprobantes') ||
-            isCurrentUrl('/facturacion/emitir')
-        "
+        :default-open="enFacturacion"
     >
         <SidebarMenuItem>
             <CollapsibleTrigger as-child>
                 <SidebarMenuButton
                     tooltip="Facturación"
-                    class="flex w-full cursor-pointer items-center gap-3 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:gap-0 group-data-[state=open]/facturacion:font-semibold focus-visible:bg-sidebar-accent focus-visible:ring-0"
+                    :is-active="enFacturacion"
+                    :class="[
+                        'flex w-full cursor-pointer items-center gap-3 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:gap-0 group-data-[state=open]/facturacion:font-semibold focus-visible:bg-sidebar-accent focus-visible:ring-0',
+                        enFacturacion &&
+                            'bg-sidebar-accent/60 font-semibold text-sidebar-accent-foreground shadow-xs',
+                    ]"
                 >
                     <ReceiptText
                         class="size-5 shrink-0 group-data-[collapsible=icon]:mx-auto"

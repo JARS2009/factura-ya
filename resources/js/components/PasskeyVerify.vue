@@ -5,7 +5,6 @@ import { usePasskeyVerify } from '@laravel/passkeys/vue';
 import { KeyRound } from '@lucide/vue';
 import InputError from '@/components/InputError.vue';
 import { Button } from '@/components/ui/button';
-import { Separator } from '@/components/ui/separator';
 import { Spinner } from '@/components/ui/spinner';
 
 type Props = {
@@ -16,6 +15,7 @@ type Props = {
     label?: string;
     loadingLabel?: string;
     separator?: string;
+    separatorPosition?: 'top' | 'bottom';
 };
 
 const props = defineProps<Props>();
@@ -36,12 +36,19 @@ const { verify, isLoading, error, isSupported } = usePasskeyVerify({
 </script>
 
 <template>
-    <div v-if="isSupported">
+    <div
+        v-if="isSupported"
+        class="flex gap-5"
+        :class="
+            props.separatorPosition === 'top' ? 'flex-col-reverse' : 'flex-col'
+        "
+    >
         <div class="grid gap-2">
             <Button
                 type="button"
                 variant="outline"
-                class="w-full gap-2"
+                size="lg"
+                class="w-full gap-2 font-semibold"
                 @click="verify"
                 :disabled="isLoading"
             >
@@ -59,15 +66,10 @@ const { verify, isLoading, error, isSupported } = usePasskeyVerify({
             </div>
         </div>
 
-        <div class="relative flex py-1 text-xs uppercase">
-            <div class="relative flex w-full items-center">
-                <div class="w-full border-t border-border" />
-            </div>
-        </div>
-        <div class="relative flex justify-center text-xs uppercase">
-            <span class="bg-background px-2 text-muted-foreground">
-                {{ props.separator ?? 'O continuar con correo' }}
-            </span>
+        <div class="flex items-center gap-3 text-xs text-muted-foreground">
+            <span class="h-px flex-1 bg-border" />
+            <span>{{ props.separator ?? 'o continúa con tu correo' }}</span>
+            <span class="h-px flex-1 bg-border" />
         </div>
     </div>
 </template>

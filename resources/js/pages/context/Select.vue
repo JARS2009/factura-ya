@@ -1,20 +1,20 @@
 <script setup lang="ts">
+import BarraContexto from '@/components/context/BarraContexto.vue';
+import EncabezadoContexto from '@/components/context/EncabezadoContexto.vue';
+import TarjetaContexto from '@/components/context/TarjetaContexto.vue';
 import MenuAcciones from '@/components/shared/MenuAcciones.vue';
 import {
     DropdownMenuItem,
     DropdownMenuSeparator,
 } from '@/components/ui/dropdown-menu';
-import { Head, useForm } from '@inertiajs/vue3';
+import { Head, useForm, usePage } from '@inertiajs/vue3';
 import {
     AlertTriangle,
     ArrowLeft,
-    ArrowRight,
     Building2,
     Check,
     FileCheck,
     KeyRound,
-    LayoutGrid,
-    List,
     Loader2,
     Mail,
     MapPin,
@@ -28,7 +28,6 @@ import {
     Store,
     Trash2,
     Upload,
-    X,
 } from '@lucide/vue';
 import { computed, ref, watch } from 'vue';
 import InputError from '@/components/InputError.vue';
@@ -115,6 +114,37 @@ const sucursalesFiltradas = computed(() => {
         );
     });
 });
+
+// ── Presentación ─────────────────────────────────────────────────────────────
+const page = usePage();
+const primerNombre = computed(
+    () => page.props.auth.user?.name.trim().split(/\s+/)[0] ?? '',
+);
+
+const claseTarjetaNueva =
+    'flex min-h-56 cursor-pointer flex-col items-center justify-center gap-2 rounded-md border border-dashed text-sm font-medium text-muted-foreground transition-colors outline-none hover:border-primary hover:bg-primary/5 hover:text-primary focus-visible:ring-[3px] focus-visible:ring-ring/50';
+
+function clasesListado(modo: 'grid' | 'list'): string {
+    return modo === 'grid'
+        ? 'grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3'
+        : 'flex flex-col gap-3';
+}
+
+function siglas(nombre: string): string {
+    return nombre
+        .trim()
+        .split(/\s+/)
+        .slice(0, 2)
+        .map((palabra) => palabra.charAt(0))
+        .join('')
+        .toUpperCase();
+}
+
+function estaConfigurada(empresa: Empresa): boolean {
+    return Boolean(
+        empresa.configuracion?.fe_activo || empresa.configuracion?.sol_usuario,
+    );
+}
 
 // ── Form para Selección de Contexto ──────────────────────────────────────────
 const formSeleccion = useForm({
@@ -641,389 +671,204 @@ function ejecutarEliminarSucursal() {
         "
     />
 
-    <div
-        class="min-h-screen bg-background px-4 py-12 text-foreground sm:px-6 lg:px-8"
-    >
-        <div class="mx-auto max-w-6xl space-y-8">
-            <!-- Encabezado Principal -->
-            <div class="space-y-2 text-center">
-                <h1
-                    class="text-3xl font-extrabold tracking-tight text-zinc-900 sm:text-4xl dark:text-zinc-50"
-                >
-                    {{
-                        paso === 'empresa'
-                            ? 'Selecciona una empresa'
-                            : 'Selecciona una sucursal'
-                    }}
-                </h1>
-                <p
-                    class="mx-auto max-w-lg text-sm text-zinc-500 sm:text-base dark:text-zinc-400"
-                >
-                    {{
-                        paso === 'empresa'
-                            ? 'Elige la empresa con la que deseas trabajar hoy'
-                            : `Sucursales disponibles para ${empresaSeleccionada?.nombre || 'la empresa seleccionada'}`
-                    }}
-                </p>
+    <div class="min-h-svh bg-background text-foreground">
+        <EncabezadoContexto />
+
+        <main class="mx-auto flex max-w-6xl flex-col gap-8 px-4 py-8 sm:px-6">
+            <div
+                class="flex flex-col gap-4 md:flex-row md:items-end md:justify-between"
+            >
+                <div class="flex min-w-0 flex-col gap-1">
+                    <p class="text-sm text-muted-foreground">
+                        Hola, {{ primerNombre }}
+                    </p>
+                    <h1
+                        class="text-2xl font-semibold tracking-tight text-balance sm:text-3xl"
+                    >
+                        {{
+                            paso === 'empresa'
+                                ? '¿Con qué empresa vas a trabajar?'
+                                : '¿Desde qué sucursal vas a emitir?'
+                        }}
+                    </h1>
+                </div>
+
+                <nav aria-label="Pasos para ingresar">
+                    <ol class="flex items-center gap-3 text-sm font-medium">
+                        <li :aria-current="paso === 'empresa' ? 'step' : false">
+                            <button
+                                type="button"
+                                class="flex items-center gap-2 rounded-md outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 enabled:cursor-pointer enabled:hover:underline"
+                                :disabled="paso === 'empresa'"
+                                @click="volverAEmpresas"
+                            >
+                                <span
+                                    class="flex size-6 items-center justify-center rounded-full bg-primary text-xs text-primary-foreground"
+                                >
+                                    <Check
+                                        v-if="paso === 'sucursal'"
+                                        class="size-3.5"
+                                    />
+                                    <template v-else>1</template>
+                                </span>
+                                Empresa
+                            </button>
+                        </li>
+                        <li aria-hidden="true" class="h-px w-8 bg-border" />
+                        <li
+                            class="flex items-center gap-2"
+                            :class="{
+                                'text-muted-foreground': paso === 'empresa',
+                            }"
+                            :aria-current="paso === 'sucursal' ? 'step' : false"
+                        >
+                            <span
+                                class="flex size-6 items-center justify-center rounded-full text-xs"
+                                :class="
+                                    paso === 'sucursal'
+                                        ? 'bg-primary text-primary-foreground'
+                                        : 'border'
+                                "
+                            >
+                                2
+                            </span>
+                            Sucursal
+                        </li>
+                    </ol>
+                </nav>
             </div>
 
-            <!-- PASO 1: Listado y Gestión de Empresas -->
-            <template v-if="paso === 'empresa'">
-                <!-- Barra de Búsqueda, Botón Crear y Toggle Grid/List -->
+            <!-- PASO 1: empresas -->
+            <section
+                v-if="paso === 'empresa'"
+                class="flex flex-col gap-5 motion-safe:animate-in motion-safe:duration-300 motion-safe:fade-in motion-safe:slide-in-from-bottom-2"
+            >
+                <BarraContexto
+                    v-model:busqueda="busqueda"
+                    v-model:vista="vista"
+                    placeholder="Buscar por RUC o razón social"
+                    texto-crear="Agregar empresa"
+                    :puede-crear="permissions.canCreate"
+                    @crear="abrirModalCrear"
+                />
+
                 <div
-                    class="flex flex-col items-stretch justify-between gap-3 sm:flex-row sm:items-center"
+                    v-if="empresas.length === 0"
+                    class="flex flex-col items-center gap-3 rounded-md border border-dashed bg-card p-12 text-center"
                 >
-                    <!-- Input de búsqueda -->
-                    <div class="relative flex-1">
-                        <Search
-                            class="absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-zinc-400"
-                        />
-                        <input
-                            v-model="busqueda"
-                            type="text"
-                            placeholder="Buscar por RUC o Razón Social..."
-                            class="w-full rounded-xs border border-zinc-200 bg-white py-2.5 pr-4 pl-10 text-sm text-zinc-900 placeholder-zinc-400 shadow-2xs transition-all focus:ring-2 focus:ring-primary focus:outline-none dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100"
-                        />
-                        <button
-                            v-if="busqueda"
-                            type="button"
-                            class="absolute top-1/2 right-3 -translate-y-1/2 cursor-pointer text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200"
-                            @click="busqueda = ''"
-                        >
-                            <X class="size-4" />
-                        </button>
-                    </div>
-
-                    <!-- Acciones derecha: Agregar Empresa + Selector de Vista -->
-                    <div class="flex shrink-0 items-center gap-2.5">
-                        <button
-                            v-if="permissions.canCreate"
-                            type="button"
-                            class="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xs bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground shadow-xs transition-all hover:bg-primary/90"
-                            @click="abrirModalCrear"
-                        >
-                            <Plus class="size-4 stroke-[2.5]" />
-                            <span>Agregar Empresa</span>
-                        </button>
-
-                        <!-- Botones Selector Grid / List -->
-                        <div
-                            class="flex items-center rounded-xs border border-zinc-200 bg-white p-1 shadow-2xs dark:border-zinc-800 dark:bg-zinc-900"
-                        >
-                            <button
-                                type="button"
-                                class="flex size-8 cursor-pointer items-center justify-center rounded-xs transition-colors"
-                                :class="
-                                    vista === 'grid'
-                                        ? 'bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100'
-                                        : 'text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200'
-                                "
-                                title="Vista Cuadrícula"
-                                @click="vista = 'grid'"
-                            >
-                                <LayoutGrid class="size-4" />
-                            </button>
-                            <button
-                                type="button"
-                                class="flex size-8 cursor-pointer items-center justify-center rounded-xs transition-colors"
-                                :class="
-                                    vista === 'list'
-                                        ? 'bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100'
-                                        : 'text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200'
-                                "
-                                title="Vista Lista"
-                                @click="vista = 'list'"
-                            >
-                                <List class="size-4" />
-                            </button>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Estado Vacío por Búsqueda -->
-                <div
-                    v-if="empresasFiltradas.length === 0 && empresas.length > 0"
-                    class="space-y-3 rounded-xs border border-dashed border-zinc-300 bg-white p-12 text-center dark:border-zinc-800 dark:bg-zinc-900"
-                >
-                    <Search class="mx-auto size-8 text-zinc-400" />
-                    <h3
-                        class="text-base font-semibold text-zinc-900 dark:text-zinc-100"
-                    >
-                        No se encontraron resultados
-                    </h3>
-                    <p class="mx-auto max-w-sm text-sm text-zinc-500">
-                        No hay ninguna empresa que coincida con el término
-                        "<span
-                            class="font-medium text-zinc-800 dark:text-zinc-200"
-                            >{{ busqueda }}</span
-                        >".
+                    <Building2 class="size-8 text-muted-foreground" />
+                    <h2 class="text-lg font-semibold">
+                        {{
+                            permissions.canCreate
+                                ? 'Registra tu primera empresa'
+                                : 'Aún no tienes empresas asignadas'
+                        }}
+                    </h2>
+                    <p class="max-w-md text-sm text-muted-foreground">
+                        {{
+                            permissions.canCreate
+                                ? 'Con su RUC completamos los datos y podrás empezar a facturar.'
+                                : 'Pide a tu administrador que te dé acceso.'
+                        }}
                     </p>
                     <Button
-                        variant="outline"
-                        size="sm"
-                        class="cursor-pointer rounded-xs"
-                        @click="busqueda = ''"
-                        >Limpiar filtro</Button
-                    >
-                </div>
-
-                <!-- Estado Inicial Vacío (Sin empresas) -->
-                <div
-                    v-else-if="empresas.length === 0"
-                    class="space-y-4 rounded-xs border border-dashed border-zinc-300 bg-white p-12 text-center dark:border-zinc-800 dark:bg-zinc-900"
-                >
-                    <div
-                        class="mx-auto flex size-12 items-center justify-center rounded-xs bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300"
-                    >
-                        <Building2 class="size-6" />
-                    </div>
-                    <div class="space-y-1">
-                        <h3
-                            class="text-lg font-semibold text-zinc-900 dark:text-zinc-100"
-                        >
-                            No hay empresas registradas
-                        </h3>
-                        <p class="mx-auto max-w-md text-sm text-zinc-500">
-                            Comienza registrando tu primera empresa para
-                            configurar sus sucursales y empezar a facturar.
-                        </p>
-                    </div>
-                    <Button
                         v-if="permissions.canCreate"
-                        class="cursor-pointer gap-2 rounded-xs bg-primary text-primary-foreground hover:bg-primary/90"
                         @click="abrirModalCrear"
                     >
-                        <Plus class="size-4" />
-                        <span>Registrar Primera Empresa</span>
+                        <Plus />
+                        Agregar empresa
                     </Button>
                 </div>
 
-                <!-- ── VISTA CUADRÍCULA (GRID) ─────────────────────────────────── -->
                 <div
-                    v-else-if="vista === 'grid'"
-                    class="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3"
+                    v-else-if="empresasFiltradas.length === 0"
+                    class="flex flex-col items-center gap-3 rounded-md border border-dashed bg-card p-12 text-center"
                 >
-                    <div
-                        v-for="empresa in empresasFiltradas"
-                        :key="empresa.id"
-                        class="group flex flex-col justify-between rounded-xs border border-zinc-200/90 bg-white p-5 shadow-xs transition-all hover:border-zinc-300 hover:shadow-md dark:border-zinc-800/90 dark:bg-zinc-900 dark:hover:border-zinc-700"
-                    >
-                        <!-- Parte Superior de la Tarjeta -->
-                        <div class="space-y-3.5">
-                            <!-- Fila de Icono y Badges / Acciones -->
-                            <div class="flex items-start justify-between gap-2">
-                                <!-- Icono / Logo de la Empresa -->
-                                <div
-                                    class="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-xs border border-zinc-200/60 bg-zinc-100 text-zinc-600 dark:border-zinc-700/60 dark:bg-zinc-800 dark:text-zinc-300"
-                                >
-                                    <img
-                                        v-if="empresa.logo_url"
-                                        :src="empresa.logo_url"
-                                        :alt="empresa.nombre"
-                                        class="size-full object-cover"
-                                    />
-                                    <Building2 v-else class="size-5" />
-                                </div>
-
-                                <!-- Badge de Estado + Botones de Editar y Eliminar -->
-                                <div class="flex items-center gap-1.5">
-                                    <!-- Badge Configurado -->
-                                    <span
-                                        v-if="
-                                            empresa.configuracion?.fe_activo ||
-                                            empresa.configuracion?.sol_usuario
-                                        "
-                                        class="inline-flex items-center gap-1 rounded-xs border border-emerald-200/70 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold tracking-wider text-emerald-700 uppercase dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300"
-                                    >
-                                        <Check class="size-3 stroke-[3]" />
-                                        <span>Configurado</span>
-                                    </span>
-                                    <span
-                                        v-else
-                                        class="inline-flex items-center gap-1 rounded-xs border border-zinc-200 bg-zinc-100 px-2.5 py-0.5 text-[11px] font-bold tracking-wider text-zinc-500 uppercase dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-400"
-                                    >
-                                        <span>Pendiente</span>
-                                    </span>
-                                </div>
-                            </div>
-
-                            <!-- Nombre Comercial y Razón Social -->
-                            <div
-                                class="flex min-h-[44px] flex-col justify-center"
-                            >
-                                <h3
-                                    class="line-clamp-2 text-sm leading-snug font-bold tracking-tight text-zinc-900 uppercase sm:text-base dark:text-zinc-100"
-                                >
-                                    {{ empresa.nombre }}
-                                </h3>
-                                <p
-                                    v-if="
-                                        empresa.razon_social &&
-                                        empresa.razon_social !== empresa.nombre
-                                    "
-                                    class="mt-0.5 truncate text-xs text-zinc-500 dark:text-zinc-400"
-                                >
-                                    {{ empresa.razon_social }}
-                                </p>
-                            </div>
-
-                            <!-- Chip de RUC -->
-                            <div
-                                class="flex flex-wrap items-center gap-2 pt-0.5"
-                            >
-                                <span
-                                    class="inline-block rounded-xs bg-zinc-100 px-2.5 py-1 font-mono text-xs font-medium text-zinc-600 dark:bg-zinc-800/80 dark:text-zinc-300"
-                                >
-                                    RUC: {{ empresa.ruc }}
-                                </span>
-                            </div>
-
-                            <!-- Dirección y Teléfono reales (si existen) -->
-                            <div
-                                v-if="empresa.direccion || empresa.telefono"
-                                class="space-y-1 pt-1 text-xs text-zinc-400 dark:text-zinc-500"
-                            >
-                                <p
-                                    v-if="empresa.direccion"
-                                    class="flex items-center gap-1.5 truncate"
-                                >
-                                    <MapPin class="size-3.5 shrink-0" />
-                                    <span class="truncate">{{
-                                        empresa.direccion
-                                    }}</span>
-                                </p>
-                                <p
-                                    v-if="empresa.telefono"
-                                    class="flex items-center gap-1.5"
-                                >
-                                    <Phone class="size-3.5 shrink-0" />
-                                    <span>{{ empresa.telefono }}</span>
-                                </p>
-                            </div>
-                        </div>
-
-                        <!-- Botones de Acción Inferiores -->
-                        <div
-                            class="mt-5 flex items-center gap-2 border-t border-zinc-100 pt-3 dark:border-zinc-800/60"
-                        >
-                            <!-- Botón Ingresar -->
-                            <button
-                                type="button"
-                                class="inline-flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-xs bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground shadow-xs transition-all hover:bg-primary/90 disabled:opacity-50"
-                                :disabled="
-                                    formSeleccion.processing ||
-                                    cargandoSucursales
-                                "
-                                @click="ingresarAEmpresa(empresa)"
-                            >
-                                <span>Ingresar</span>
-                                <ArrowRight class="size-4" />
-                            </button>
-
-                            <MenuAcciones :nombre="empresa.nombre">
-                                <DropdownMenuItem
-                                    @select="abrirModalConfig(empresa)"
-                                >
-                                    <KeyRound />
-                                    Configuración SUNAT
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                    v-if="permissions.canEdit"
-                                    @select="abrirModalEditar(empresa)"
-                                >
-                                    <Pencil />
-                                    Editar
-                                </DropdownMenuItem>
-                                <template v-if="permissions.canDelete">
-                                    <DropdownMenuSeparator />
-                                    <DropdownMenuItem
-                                        variant="destructive"
-                                        @select="confirmarEliminar(empresa)"
-                                    >
-                                        <Trash2 />
-                                        Eliminar
-                                    </DropdownMenuItem>
-                                </template>
-                            </MenuAcciones>
-                        </div>
-                    </div>
+                    <Search class="size-8 text-muted-foreground" />
+                    <p class="text-sm text-muted-foreground">
+                        Ninguna empresa coincide con «{{ busqueda }}».
+                    </p>
+                    <Button variant="outline" size="sm" @click="busqueda = ''">
+                        Limpiar búsqueda
+                    </Button>
                 </div>
 
-                <!-- ── VISTA LISTA (TABLE / ROWS) ──────────────────────────────── -->
-                <div v-else-if="vista === 'list'" class="space-y-3">
-                    <div
+                <div v-else :class="clasesListado(vista)">
+                    <TarjetaContexto
                         v-for="empresa in empresasFiltradas"
                         :key="empresa.id"
-                        class="flex flex-col items-start justify-between gap-4 rounded-xs border border-zinc-200/90 bg-white p-4 shadow-xs transition-all hover:shadow-md sm:flex-row sm:items-center dark:border-zinc-800/90 dark:bg-zinc-900"
+                        :nombre="empresa.nombre"
+                        :vista="vista"
+                        :cargando="
+                            empresaSeleccionada?.id === empresa.id &&
+                            (cargandoSucursales || formSeleccion.processing)
+                        "
+                        :deshabilitada="
+                            cargandoSucursales || formSeleccion.processing
+                        "
+                        @ingresar="ingresarAEmpresa(empresa)"
                     >
-                        <div class="flex min-w-0 flex-1 items-center gap-3.5">
-                            <div
-                                class="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-xs border border-zinc-200/60 bg-zinc-100 text-zinc-600 dark:border-zinc-700/60 dark:bg-zinc-800 dark:text-zinc-300"
+                        <template #icono>
+                            <span
+                                class="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-md bg-primary/10 text-sm font-bold text-primary"
                             >
                                 <img
                                     v-if="empresa.logo_url"
                                     :src="empresa.logo_url"
-                                    :alt="empresa.nombre"
+                                    alt=""
                                     class="size-full object-cover"
                                 />
-                                <Building2 v-else class="size-5" />
-                            </div>
+                                <template v-else>{{
+                                    siglas(empresa.nombre)
+                                }}</template>
+                            </span>
+                        </template>
 
-                            <div class="min-w-0 flex-1">
-                                <div class="flex flex-wrap items-center gap-2">
-                                    <h3
-                                        class="truncate text-sm font-bold text-zinc-900 uppercase sm:text-base dark:text-zinc-100"
-                                    >
-                                        {{ empresa.nombre }}
-                                    </h3>
-                                    <span
-                                        class="rounded-xs bg-zinc-100 px-2 py-0.5 font-mono text-xs text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300"
-                                    >
-                                        RUC: {{ empresa.ruc }}
-                                    </span>
-                                    <span
-                                        v-if="
-                                            empresa.configuracion?.fe_activo ||
-                                            empresa.configuracion?.sol_usuario
-                                        "
-                                        class="inline-flex items-center gap-1 rounded-xs border border-emerald-200/70 bg-emerald-50 px-2 py-0.5 text-[11px] font-bold tracking-wider text-emerald-700 uppercase dark:bg-emerald-950/50 dark:text-emerald-300"
-                                    >
-                                        <Check class="size-3 stroke-[3]" />
-                                        Configurado
-                                    </span>
-                                </div>
+                        <template #insignia>
+                            <span
+                                v-if="estaConfigurada(empresa)"
+                                class="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-400"
+                            >
+                                <Check class="size-3.5" />
+                                SUNAT configurado
+                            </span>
+                            <span
+                                v-else
+                                class="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-700 dark:text-amber-400"
+                            >
+                                <AlertTriangle class="size-3.5" />
+                                Falta configurar SUNAT
+                            </span>
+                        </template>
 
-                                <div
-                                    class="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-400 dark:text-zinc-500"
-                                >
-                                    <span
-                                        v-if="empresa.razon_social"
-                                        class="max-w-xs truncate"
-                                    >
-                                        {{ empresa.razon_social }}
-                                    </span>
-                                    <span
-                                        v-if="empresa.direccion"
-                                        class="inline-flex max-w-xs items-center gap-1 truncate"
-                                    >
-                                        <MapPin class="size-3" />
-                                        {{ empresa.direccion }}
-                                    </span>
-                                    <span
-                                        v-if="empresa.telefono"
-                                        class="inline-flex items-center gap-1"
-                                    >
-                                        <Phone class="size-3" />
-                                        {{ empresa.telefono }}
-                                    </span>
-                                </div>
-                            </div>
+                        <div
+                            class="flex flex-col gap-1 text-xs text-muted-foreground"
+                        >
+                            <p
+                                v-if="
+                                    empresa.razon_social &&
+                                    empresa.razon_social !== empresa.nombre
+                                "
+                                class="truncate"
+                            >
+                                {{ empresa.razon_social }}
+                            </p>
+                            <p class="font-mono text-foreground">
+                                RUC {{ empresa.ruc }}
+                            </p>
+                            <p v-if="empresa.direccion" class="flex gap-1.5">
+                                <MapPin class="mt-px size-3.5 shrink-0" />
+                                <span class="line-clamp-2">{{
+                                    empresa.direccion
+                                }}</span>
+                            </p>
+                            <p v-if="empresa.telefono" class="flex gap-1.5">
+                                <Phone class="mt-px size-3.5 shrink-0" />
+                                {{ empresa.telefono }}
+                            </p>
                         </div>
 
-                        <!-- Acciones de Fila -->
-                        <div
-                            class="flex w-full shrink-0 items-center justify-end gap-2 sm:w-auto"
-                        >
+                        <template #acciones>
                             <MenuAcciones :nombre="empresa.nombre">
                                 <DropdownMenuItem
                                     @select="abrirModalConfig(empresa)"
@@ -1049,478 +894,214 @@ function ejecutarEliminarSucursal() {
                                     </DropdownMenuItem>
                                 </template>
                             </MenuAcciones>
+                        </template>
+                    </TarjetaContexto>
 
-                            <button
-                                type="button"
-                                class="inline-flex cursor-pointer items-center gap-2 rounded-xs bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground transition hover:bg-primary/90 disabled:opacity-50 sm:text-sm"
-                                :disabled="
-                                    formSeleccion.processing ||
-                                    cargandoSucursales
-                                "
-                                @click="ingresarAEmpresa(empresa)"
-                            >
-                                <span>Ingresar</span>
-                                <ArrowRight class="size-3.5" />
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            </template>
-
-            <!-- ── PASO 2: Listado y Gestión de Sucursales (Estilo Funcional) ────── -->
-            <template v-if="paso === 'sucursal'">
-                <div class="space-y-6">
-                    <!-- Fila Superior: Botón Volver y Resumen de Empresa Activa -->
-                    <div
-                        class="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center"
-                    >
-                        <button
-                            type="button"
-                            class="inline-flex cursor-pointer items-center gap-2 rounded-xs border border-zinc-200 bg-white px-3.5 py-2 text-xs font-semibold text-zinc-500 shadow-2xs transition-colors hover:text-zinc-900 dark:border-zinc-800 dark:bg-zinc-900 dark:hover:text-zinc-100"
-                            @click="volverAEmpresas"
-                        >
-                            <ArrowLeft class="size-4" />
-                            <span>Volver a la selección de empresas</span>
-                        </button>
-
-                        <!-- Tarjeta resumen de Empresa Seleccionada -->
-                        <div
-                            class="flex items-center gap-3 rounded-xs border border-zinc-200/90 bg-white px-4 py-2 shadow-2xs dark:border-zinc-800/90 dark:bg-zinc-900"
-                        >
-                            <div
-                                class="flex size-7 shrink-0 items-center justify-center rounded-xs bg-primary text-primary-foreground"
-                            >
-                                <Building2 class="size-3.5" />
-                            </div>
-                            <div class="min-w-0">
-                                <p
-                                    class="truncate text-xs font-bold text-zinc-900 sm:text-sm dark:text-zinc-100"
-                                >
-                                    {{ empresaSeleccionada?.nombre }}
-                                </p>
-                                <p class="font-mono text-[11px] text-zinc-400">
-                                    RUC: {{ empresaSeleccionada?.ruc }}
-                                </p>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Barra de Búsqueda de Sucursales y Acciones -->
-                    <div
-                        class="flex flex-col items-stretch justify-between gap-3 sm:flex-row sm:items-center"
-                    >
-                        <!-- Input de Búsqueda de Sucursales -->
-                        <div class="relative flex-1">
-                            <Search
-                                class="absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-zinc-400"
-                            />
-                            <input
-                                v-model="busquedaSucursal"
-                                type="text"
-                                placeholder="Buscar sucursal por nombre, código o dirección..."
-                                class="w-full rounded-xs border border-zinc-200 bg-white py-2.5 pr-4 pl-10 text-sm text-zinc-900 placeholder-zinc-400 shadow-2xs transition-all focus:ring-2 focus:ring-primary focus:outline-none dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100"
-                            />
-                            <button
-                                v-if="busquedaSucursal"
-                                type="button"
-                                class="absolute top-1/2 right-3 -translate-y-1/2 cursor-pointer text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200"
-                                @click="busquedaSucursal = ''"
-                            >
-                                <X class="size-4" />
-                            </button>
-                        </div>
-
-                        <!-- Acciones: Agregar Sucursal + Toggle Grid/List -->
-                        <div class="flex shrink-0 items-center gap-2.5">
-                            <button
-                                v-if="permissions.canCreateSucursal"
-                                type="button"
-                                class="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xs bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground shadow-xs transition-all hover:bg-primary/90"
-                                @click="abrirModalCrearSucursal"
-                            >
-                                <Plus class="size-4 stroke-[2.5]" />
-                                <span>Agregar Sucursal</span>
-                            </button>
-
-                            <!-- Selector Grid / List para Sucursales -->
-                            <div
-                                class="flex items-center rounded-xs border border-zinc-200 bg-white p-1 shadow-2xs dark:border-zinc-800 dark:bg-zinc-900"
-                            >
-                                <button
-                                    type="button"
-                                    class="flex size-8 cursor-pointer items-center justify-center rounded-xs transition-colors"
-                                    :class="
-                                        vistaSucursales === 'grid'
-                                            ? 'bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100'
-                                            : 'text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200'
-                                    "
-                                    title="Vista Cuadrícula"
-                                    @click="vistaSucursales = 'grid'"
-                                >
-                                    <LayoutGrid class="size-4" />
-                                </button>
-                                <button
-                                    type="button"
-                                    class="flex size-8 cursor-pointer items-center justify-center rounded-xs transition-colors"
-                                    :class="
-                                        vistaSucursales === 'list'
-                                            ? 'bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100'
-                                            : 'text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200'
-                                    "
-                                    title="Vista Lista"
-                                    @click="vistaSucursales = 'list'"
-                                >
-                                    <List class="size-4" />
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Estado Cargando -->
-                    <div
-                        v-if="cargandoSucursales"
-                        class="space-y-3 rounded-xs border border-zinc-200 bg-white p-12 text-center dark:border-zinc-800 dark:bg-zinc-900"
-                    >
-                        <Loader2
-                            class="mx-auto size-8 animate-spin text-zinc-900 dark:text-zinc-100"
-                        />
-                        <p class="text-sm text-zinc-500">
-                            Cargando sucursales disponibles...
-                        </p>
-                    </div>
-
-                    <!-- Estado Sin Sucursales por Búsqueda -->
-                    <div
-                        v-else-if="
-                            sucursalesFiltradas.length === 0 &&
-                            sucursales.length > 0
+                    <button
+                        v-if="
+                            vista === 'grid' &&
+                            permissions.canCreate &&
+                            !busqueda
                         "
-                        class="space-y-3 rounded-xs border border-dashed border-zinc-300 bg-white p-12 text-center dark:border-zinc-800 dark:bg-zinc-900"
+                        type="button"
+                        :class="claseTarjetaNueva"
+                        @click="abrirModalCrear"
                     >
-                        <Search class="mx-auto size-8 text-zinc-400" />
-                        <h3
-                            class="text-base font-semibold text-zinc-900 dark:text-zinc-100"
-                        >
-                            No se encontraron sucursales
-                        </h3>
-                        <p class="mx-auto max-w-sm text-sm text-zinc-500">
-                            Ninguna sucursal coincide con el término "<span
-                                class="font-medium text-zinc-800 dark:text-zinc-200"
-                                >{{ busquedaSucursal }}</span
-                            >".
-                        </p>
-                        <Button
-                            variant="outline"
-                            size="sm"
-                            class="cursor-pointer rounded-xs"
-                            @click="busquedaSucursal = ''"
-                            >Limpiar filtro</Button
-                        >
-                    </div>
+                        <Plus class="size-6" />
+                        Agregar otra empresa
+                    </button>
+                </div>
+            </section>
 
-                    <!-- Sin Sucursales Registradas -->
-                    <div
-                        v-else-if="sucursales.length === 0"
-                        class="space-y-4 rounded-xs border border-dashed border-zinc-300 bg-white p-12 text-center dark:border-zinc-800 dark:bg-zinc-900"
-                    >
-                        <div
-                            class="mx-auto flex size-12 items-center justify-center rounded-xs bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300"
-                        >
-                            <Store class="size-6" />
-                        </div>
-                        <div class="space-y-1">
-                            <h3
-                                class="text-lg font-semibold text-zinc-900 dark:text-zinc-100"
-                            >
-                                Esta empresa no tiene sucursales activas
-                            </h3>
-                            <p class="mx-auto max-w-md text-sm text-zinc-500">
-                                Agrega una sucursal para poder ingresar y
-                                comenzar a operar las mesas, pedidos y caja.
+            <!-- PASO 2: sucursales -->
+            <section
+                v-else
+                class="flex flex-col gap-5 motion-safe:animate-in motion-safe:duration-300 motion-safe:fade-in motion-safe:slide-in-from-right-4"
+            >
+                <div
+                    class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-primary/30 bg-primary/5 px-4 py-3"
+                >
+                    <div class="flex min-w-0 items-center gap-3">
+                        <Building2 class="size-5 shrink-0 text-primary" />
+                        <div class="min-w-0">
+                            <p class="truncate text-sm font-semibold">
+                                {{ empresaSeleccionada?.nombre }}
+                            </p>
+                            <p class="font-mono text-xs text-muted-foreground">
+                                RUC {{ empresaSeleccionada?.ruc }}
                             </p>
                         </div>
-                        <Button
-                            v-if="permissions.canCreateSucursal"
-                            class="cursor-pointer gap-2 rounded-xs bg-primary text-primary-foreground hover:bg-primary/90"
-                            @click="abrirModalCrearSucursal"
-                        >
-                            <Plus class="size-4" />
-                            <span>Crear Primera Sucursal</span>
-                        </Button>
                     </div>
-
-                    <!-- ── SUCURSALES: VISTA CUADRÍCULA (GRID) ───────────────────── -->
-                    <div
-                        v-else-if="vistaSucursales === 'grid'"
-                        class="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3"
+                    <Button
+                        variant="outline"
+                        size="sm"
+                        @click="volverAEmpresas"
                     >
-                        <div
-                            v-for="sucursal in sucursalesFiltradas"
-                            :key="sucursal.id"
-                            class="group flex flex-col justify-between rounded-xs border border-zinc-200/90 bg-white p-5 shadow-xs transition-all hover:border-zinc-300 hover:shadow-md dark:border-zinc-800/90 dark:bg-zinc-900 dark:hover:border-zinc-700"
-                        >
-                            <!-- Parte Superior de la Tarjeta de Sucursal -->
-                            <div class="space-y-3.5">
-                                <div
-                                    class="flex items-start justify-between gap-2"
-                                >
-                                    <!-- Icono de Sucursal / Local -->
-                                    <div
-                                        class="flex size-11 shrink-0 items-center justify-center rounded-xs border border-emerald-200/60 bg-emerald-500/10 text-emerald-600 dark:border-emerald-900/40 dark:text-emerald-400"
-                                    >
-                                        <Store class="size-5" />
-                                    </div>
-
-                                    <!-- Badges y Botones de Edición -->
-                                    <div class="flex items-center gap-1.5">
-                                        <!-- Badge Principal -->
-                                        <span
-                                            v-if="sucursal.es_principal"
-                                            class="inline-flex items-center gap-1 rounded-xs border border-emerald-200/70 bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold tracking-wider text-emerald-700 uppercase dark:bg-emerald-950/50 dark:text-emerald-300"
-                                        >
-                                            <Star
-                                                class="size-3 fill-emerald-600 dark:fill-emerald-400"
-                                            />
-                                            <span>Principal</span>
-                                        </span>
-
-                                        <MenuAcciones
-                                            v-if="
-                                                permissions.canEdit ||
-                                                (permissions.canDelete &&
-                                                    !sucursal.es_principal)
-                                            "
-                                            :nombre="sucursal.nombre"
-                                        >
-                                            <DropdownMenuItem
-                                                v-if="permissions.canEdit"
-                                                @select="
-                                                    abrirModalEditarSucursal(
-                                                        sucursal,
-                                                    )
-                                                "
-                                            >
-                                                <Pencil />
-                                                Editar
-                                            </DropdownMenuItem>
-                                            <DropdownMenuItem
-                                                v-if="
-                                                    permissions.canDelete &&
-                                                    !sucursal.es_principal
-                                                "
-                                                variant="destructive"
-                                                @select="
-                                                    confirmarEliminarSucursal(
-                                                        sucursal,
-                                                    )
-                                                "
-                                            >
-                                                <Trash2 />
-                                                Eliminar
-                                            </DropdownMenuItem>
-                                        </MenuAcciones>
-                                    </div>
-                                </div>
-
-                                <!-- Nombre de la Sucursal y Código -->
-                                <div
-                                    class="flex min-h-[44px] flex-col justify-center"
-                                >
-                                    <h3
-                                        class="line-clamp-2 text-sm leading-snug font-bold tracking-tight text-zinc-900 uppercase sm:text-base dark:text-zinc-100"
-                                    >
-                                        {{ sucursal.nombre }}
-                                    </h3>
-                                    <div class="pt-1">
-                                        <span
-                                            v-if="sucursal.codigo"
-                                            class="inline-block rounded-xs bg-zinc-100 px-2 py-0.5 font-mono text-xs font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300"
-                                        >
-                                            Cód: {{ sucursal.codigo }}
-                                        </span>
-                                    </div>
-                                </div>
-
-                                <!-- Dirección y Teléfono de Sucursal -->
-                                <div
-                                    v-if="
-                                        sucursal.direccion ||
-                                        sucursal.telefono ||
-                                        sucursal.email
-                                    "
-                                    class="space-y-1 pt-1 text-xs text-zinc-400 dark:text-zinc-500"
-                                >
-                                    <p
-                                        v-if="sucursal.direccion"
-                                        class="flex items-center gap-1.5 truncate"
-                                    >
-                                        <MapPin class="size-3.5 shrink-0" />
-                                        <span class="truncate">{{
-                                            sucursal.direccion
-                                        }}</span>
-                                    </p>
-                                    <p
-                                        v-if="sucursal.telefono"
-                                        class="flex items-center gap-1.5"
-                                    >
-                                        <Phone class="size-3.5 shrink-0" />
-                                        <span>{{ sucursal.telefono }}</span>
-                                    </p>
-                                    <p
-                                        v-if="sucursal.email"
-                                        class="flex items-center gap-1.5 truncate"
-                                    >
-                                        <Mail class="size-3.5 shrink-0" />
-                                        <span class="truncate">{{
-                                            sucursal.email
-                                        }}</span>
-                                    </p>
-                                </div>
-                            </div>
-
-                            <!-- Botón de Ingreso a la Sucursal -->
-                            <div
-                                class="mt-5 border-t border-zinc-100 pt-3 dark:border-zinc-800/60"
-                            >
-                                <button
-                                    type="button"
-                                    class="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xs bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground shadow-xs transition-all hover:bg-primary/90 disabled:opacity-50"
-                                    :disabled="formSeleccion.processing"
-                                    @click="seleccionarSucursal(sucursal.id)"
-                                >
-                                    <span>Ingresar a esta Sucursal</span>
-                                    <ArrowRight class="size-4" />
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- ── SUCURSALES: VISTA LISTA (ROWS) ────────────────────────── -->
-                    <div
-                        v-else-if="vistaSucursales === 'list'"
-                        class="space-y-3"
-                    >
-                        <div
-                            v-for="sucursal in sucursalesFiltradas"
-                            :key="sucursal.id"
-                            class="flex flex-col items-start justify-between gap-4 rounded-xs border border-zinc-200/90 bg-white p-4 shadow-xs transition-all hover:shadow-md sm:flex-row sm:items-center dark:border-zinc-800/90 dark:bg-zinc-900"
-                        >
-                            <div
-                                class="flex min-w-0 flex-1 items-center gap-3.5"
-                            >
-                                <div
-                                    class="flex size-11 shrink-0 items-center justify-center rounded-xs border border-emerald-200/60 bg-emerald-500/10 text-emerald-600 dark:border-emerald-900/40 dark:text-emerald-400"
-                                >
-                                    <Store class="size-5" />
-                                </div>
-
-                                <div class="min-w-0 flex-1">
-                                    <div
-                                        class="flex flex-wrap items-center gap-2"
-                                    >
-                                        <h3
-                                            class="truncate text-sm font-bold text-zinc-900 uppercase sm:text-base dark:text-zinc-100"
-                                        >
-                                            {{ sucursal.nombre }}
-                                        </h3>
-                                        <span
-                                            v-if="sucursal.codigo"
-                                            class="rounded-xs bg-zinc-100 px-2 py-0.5 font-mono text-xs text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300"
-                                        >
-                                            Cód: {{ sucursal.codigo }}
-                                        </span>
-                                        <span
-                                            v-if="sucursal.es_principal"
-                                            class="inline-flex items-center gap-1 rounded-xs border border-emerald-200/70 bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold tracking-wider text-emerald-700 uppercase dark:bg-emerald-950/50 dark:text-emerald-300"
-                                        >
-                                            <Star
-                                                class="size-3 fill-emerald-600 dark:fill-emerald-400"
-                                            />
-                                            Principal
-                                        </span>
-                                    </div>
-
-                                    <div
-                                        class="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-400 dark:text-zinc-500"
-                                    >
-                                        <span
-                                            v-if="sucursal.direccion"
-                                            class="inline-flex max-w-xs items-center gap-1 truncate"
-                                        >
-                                            <MapPin class="size-3" />
-                                            {{ sucursal.direccion }}
-                                        </span>
-                                        <span
-                                            v-if="sucursal.telefono"
-                                            class="inline-flex items-center gap-1"
-                                        >
-                                            <Phone class="size-3" />
-                                            {{ sucursal.telefono }}
-                                        </span>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <!-- Acciones de la fila -->
-                            <div
-                                class="flex w-full shrink-0 items-center justify-end gap-2 sm:w-auto"
-                            >
-                                <MenuAcciones
-                                    v-if="
-                                        permissions.canEdit ||
-                                        (permissions.canDelete &&
-                                            !sucursal.es_principal)
-                                    "
-                                    :nombre="sucursal.nombre"
-                                >
-                                    <DropdownMenuItem
-                                        v-if="permissions.canEdit"
-                                        @select="
-                                            abrirModalEditarSucursal(sucursal)
-                                        "
-                                    >
-                                        <Pencil />
-                                        Editar
-                                    </DropdownMenuItem>
-                                    <DropdownMenuItem
-                                        v-if="
-                                            permissions.canDelete &&
-                                            !sucursal.es_principal
-                                        "
-                                        variant="destructive"
-                                        @select="
-                                            confirmarEliminarSucursal(sucursal)
-                                        "
-                                    >
-                                        <Trash2 />
-                                        Eliminar
-                                    </DropdownMenuItem>
-                                </MenuAcciones>
-
-                                <button
-                                    type="button"
-                                    class="inline-flex cursor-pointer items-center gap-2 rounded-xs bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground transition hover:bg-primary/90 disabled:opacity-50 sm:text-sm"
-                                    :disabled="formSeleccion.processing"
-                                    @click="seleccionarSucursal(sucursal.id)"
-                                >
-                                    <span>Ingresar</span>
-                                    <ArrowRight class="size-3.5" />
-                                </button>
-                            </div>
-                        </div>
-                    </div>
+                        <ArrowLeft />
+                        Cambiar empresa
+                    </Button>
                 </div>
-            </template>
 
-            <!-- Loading overlay mientras procesa la selección -->
-            <div
-                v-if="formSeleccion.processing"
-                class="flex items-center justify-center gap-2 text-xs font-semibold text-zinc-500"
-            >
-                <Loader2 class="size-4 animate-spin text-primary" />
-                <span>Ingresando al sistema...</span>
-            </div>
-        </div>
+                <BarraContexto
+                    v-model:busqueda="busquedaSucursal"
+                    v-model:vista="vistaSucursales"
+                    placeholder="Buscar por nombre, código o dirección"
+                    texto-crear="Agregar sucursal"
+                    :puede-crear="permissions.canCreateSucursal"
+                    @crear="abrirModalCrearSucursal"
+                />
+
+                <div
+                    v-if="sucursales.length === 0"
+                    class="flex flex-col items-center gap-3 rounded-md border border-dashed bg-card p-12 text-center"
+                >
+                    <Store class="size-8 text-muted-foreground" />
+                    <h2 class="text-lg font-semibold">
+                        Esta empresa no tiene sucursales activas
+                    </h2>
+                    <p class="max-w-md text-sm text-muted-foreground">
+                        {{
+                            permissions.canCreateSucursal
+                                ? 'Agrega una sucursal para ingresar y emitir comprobantes.'
+                                : 'Pide a tu administrador que te asigne una sucursal.'
+                        }}
+                    </p>
+                    <Button
+                        v-if="permissions.canCreateSucursal"
+                        @click="abrirModalCrearSucursal"
+                    >
+                        <Plus />
+                        Agregar sucursal
+                    </Button>
+                </div>
+
+                <div
+                    v-else-if="sucursalesFiltradas.length === 0"
+                    class="flex flex-col items-center gap-3 rounded-md border border-dashed bg-card p-12 text-center"
+                >
+                    <Search class="size-8 text-muted-foreground" />
+                    <p class="text-sm text-muted-foreground">
+                        Ninguna sucursal coincide con «{{ busquedaSucursal }}».
+                    </p>
+                    <Button
+                        variant="outline"
+                        size="sm"
+                        @click="busquedaSucursal = ''"
+                    >
+                        Limpiar búsqueda
+                    </Button>
+                </div>
+
+                <div v-else :class="clasesListado(vistaSucursales)">
+                    <TarjetaContexto
+                        v-for="sucursal in sucursalesFiltradas"
+                        :key="sucursal.id"
+                        :nombre="sucursal.nombre"
+                        :vista="vistaSucursales"
+                        :cargando="
+                            formSeleccion.processing &&
+                            formSeleccion.sucursal_id === sucursal.id
+                        "
+                        :deshabilitada="formSeleccion.processing"
+                        @ingresar="seleccionarSucursal(sucursal.id)"
+                    >
+                        <template #icono>
+                            <span
+                                class="flex size-12 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary"
+                            >
+                                <Store class="size-5" />
+                            </span>
+                        </template>
+
+                        <template #insignia>
+                            <span
+                                v-if="sucursal.es_principal"
+                                class="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary"
+                            >
+                                <Star class="size-3.5 fill-current" />
+                                Principal
+                            </span>
+                        </template>
+
+                        <div
+                            class="flex flex-col gap-1 text-xs text-muted-foreground"
+                        >
+                            <p
+                                v-if="sucursal.codigo"
+                                class="font-mono text-foreground"
+                            >
+                                Código {{ sucursal.codigo }}
+                            </p>
+                            <p v-if="sucursal.direccion" class="flex gap-1.5">
+                                <MapPin class="mt-px size-3.5 shrink-0" />
+                                <span class="line-clamp-2">{{
+                                    sucursal.direccion
+                                }}</span>
+                            </p>
+                            <p v-if="sucursal.telefono" class="flex gap-1.5">
+                                <Phone class="mt-px size-3.5 shrink-0" />
+                                {{ sucursal.telefono }}
+                            </p>
+                            <p
+                                v-if="sucursal.email"
+                                class="flex min-w-0 gap-1.5"
+                            >
+                                <Mail class="mt-px size-3.5 shrink-0" />
+                                <span class="truncate">{{
+                                    sucursal.email
+                                }}</span>
+                            </p>
+                        </div>
+
+                        <template
+                            v-if="
+                                permissions.canEdit ||
+                                (permissions.canDelete &&
+                                    !sucursal.es_principal)
+                            "
+                            #acciones
+                        >
+                            <MenuAcciones :nombre="sucursal.nombre">
+                                <DropdownMenuItem
+                                    v-if="permissions.canEdit"
+                                    @select="abrirModalEditarSucursal(sucursal)"
+                                >
+                                    <Pencil />
+                                    Editar
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                    v-if="
+                                        permissions.canDelete &&
+                                        !sucursal.es_principal
+                                    "
+                                    variant="destructive"
+                                    @select="
+                                        confirmarEliminarSucursal(sucursal)
+                                    "
+                                >
+                                    <Trash2 />
+                                    Eliminar
+                                </DropdownMenuItem>
+                            </MenuAcciones>
+                        </template>
+                    </TarjetaContexto>
+
+                    <button
+                        v-if="
+                            vistaSucursales === 'grid' &&
+                            permissions.canCreateSucursal &&
+                            !busquedaSucursal
+                        "
+                        type="button"
+                        :class="claseTarjetaNueva"
+                        @click="abrirModalCrearSucursal"
+                    >
+                        <Plus class="size-6" />
+                        Agregar otra sucursal
+                    </button>
+                </div>
+            </section>
+        </main>
 
         <!-- ── MODAL: Registrar / Editar Empresa ─────────────────────────────── -->
         <Dialog
