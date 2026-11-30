@@ -1,0 +1,299 @@
+# Reglas de Desarrollo — Factura Ya
+
+> Convenciones obligatorias para cualquier funcionalidad nueva. El sistema es
+> **multitenant** (una base de datos por cliente), **multiempresa** y
+> **multisucursal**. Romper una de estas reglas puede mezclar datos entre clientes.
+
+---
+
+## 1. Principios fundamentales
+
+1. **Un tenant nunca ve datos de otro.** El aislamiento lo da la base de datos propia
+   de cada tenant; no se simula con columnas `tenant_id`.
+2. **Todo dato que pertenece a una sucursal se filtra y protege en el backend.**
+   El frontend nunca es fuente de verdad para `sucursal_id` ni `empresa_id` de trabajo:
+   la única fuente confiable es la sesión (`session('empresa_activa_id')`,
+   `session('sucursal_activa_id')`).
+3. **Autorizar siempre en el servidor.** Ocultar un botón o un ítem del menú no es seguridad.
+
+---
+
+## 2. Multitenancy
+
+### 2.1 Dominios
+
+| Host                          | Contexto                    | Rutas               |
+| ----------------------------- | --------------------------- | ------------------- |
+| `CENTRAL_DOMAIN`              | Central (página pública)    | `routes/web.php`    |
+| `admin.CENTRAL_DOMAIN`        | Central (panel de clientes) | `routes/web.php`    |
+| `{subdominio}.CENTRAL_DOMAIN` | Tenant (la aplicación)      | `routes/tenant.php` |
+
+`routes/settings.php` y las rutas de Fortify sirven en ambos contextos.
+
+### 2.2 Cómo se inicializa
+
+`InitializeTenancyForTenantHosts` es un middleware **global**: inicializa el tenant antes
+del enrutamiento. **No lo muevas a un grupo de rutas**: Laravel instancia los controladores
+antes de los middlewares de ruta y la sesión terminaría guardada en la base central.
+Por la misma razón:
+
+- `SESSION_CONNECTION` no se define (cada tenant guarda sus sesiones en su base).
+- `SESSION_DOMAIN=null` (cada subdominio tiene su propia cookie).
+
+`tests/Feature/Tenant/SessionIsolationTest.php` protege estas dos cosas.
+
+### 2.3 Dónde va cada cosa
+
+| Qué                                                    | Dónde                         |
+| ------------------------------------------------------ | ----------------------------- |
+| Tablas de negocio (comprobantes, clientes, productos…) | `database/migrations/tenant/` |
+| Tablas de la plataforma (tenants, dominios, planes…)   | `database/migrations/`        |
+| Rutas de la aplicación                                 | `routes/tenant.php`           |
+| Datos iniciales de cada cliente                        | `TenantDatabaseSeeder`        |
+
+```bash
+php artisan make:model Comprobante --factory      # sin --migration
+```
+
+```bash
+php artisan make:migration create_comprobantes_table --path=database/migrations/tenant
+```
+
+```bash
+php artisan tenants:migrate
+```
+
+`php artisan migrate` solo afecta a la base central.
+
+### 2.4 Caché, archivos y colas
+
+- **Caché:** usa `Cache::` con normalidad; `TenantCacheBootstrapper` lo aísla. No uses
+  `Cache::tags()` (el driver `database` no lo soporta).
+- **Archivos:** los discos `local` y `public` son por tenant. Un archivo público del tenant
+  **no** se sirve por `/storage`: necesita una ruta como `tenant.media`, con una expresión
+  regular que limite las carpetas permitidas. Certificados, XML y CDR van siempre en `local`.
+- **Colas:** los jobs despachados desde un tenant se ejecutan en ese tenant.
+- **Comandos y webhooks sin sesión:** entra al tenant explícitamente (`$tenant->run(...)`) y
+  verifica la firma del webhook.
+
+### 2.5 Compatibilidad de SQL
+
+Producción usa PostgreSQL y las pruebas usan SQLite. Usa `whereLike()` / `orWhereLike()`
+(no `ilike`) y evita funciones exclusivas de un motor.
+
+---
+
+## 3. Roles y permisos
+
+| Rol (`slug`)    | Alcance                                                                    |
+| --------------- | -------------------------------------------------------------------------- |
+| `super-admin`   | Todo el tenant: empresas, sucursales, series y usuarios                    |
+| `administrador` | Empresas asignadas (`empresa_user`) y sus sucursales; no gestiona usuarios |
+| `operador`      | Solo las sucursales asignadas (`sucursal_user`)                            |
+
+- Ruta completa por rol: `->middleware('rol:super-admin,administrador')`.
+- Acción sobre una empresa concreta: `$user->puedeGestionarEmpresa($empresa)`, dentro de
+  `FormRequest::authorize()` o con `abort_unless(...)` en el controlador.
+- **Nunca** `authorize(): true` en una acción de administración.
+- Un usuario sin rol no tiene ningún permiso de administración.
+- No hay registro público: los usuarios se crean en el módulo Usuarios.
+
+Las tablas `permissions` y `permission_role` existen para crecer, pero todavía no se usan.
+
+---
+
+## 4. Clasificación de entidades
+
+Antes de implementar un módulo, clasifica cada entidad:
+
+| Tipo                    | Ejemplos en facturación                     | ¿Filtra?                                 |
+| ----------------------- | ------------------------------------------- | ---------------------------------------- |
+| **De sucursal**         | Series, cajas, comprobantes emitidos        | Sí — tiene `sucursal_id`                 |
+| **Indirecta**           | Detalle de comprobante, pagos               | Sí — hereda la sucursal de su padre      |
+| **De empresa**          | Configuración SUNAT, comunicaciones de baja | Sí — por `empresa_id`                    |
+| **Catálogo del tenant** | Clientes, productos, unidades de medida     | No — visibles en todo el tenant          |
+| **Sucursal-aware**      | Precio o stock de un producto por sucursal  | El registro lleva `sucursal_id` validado |
+
+---
+
+## 5. Reglas para módulos con datos de sucursal
+
+### 5.1 Modelo
+
+```php
+use App\Contracts\BelongsToSucursal;
+
+class Comprobante extends Model implements BelongsToSucursal
+{
+    // Directa:
+    public function getOwnerSucursalId(): int
+    {
+        return (int) $this->sucursal_id;
+    }
+
+    // Indirecta (detalle → comprobante):
+    // return (int) $this->comprobante->sucursal_id;
+}
+```
+
+### 5.2 Servicio
+
+Recibe `int $sucursalId` como parámetro; **nunca** lee la sesión.
+
+```php
+class ComprobanteService
+{
+    /** @return Collection<int, Comprobante> */
+    public function listar(int $sucursalId): Collection
+    {
+        return Comprobante::query()->where('sucursal_id', $sucursalId)->get();
+    }
+
+    public function crear(CreateComprobanteDTO $dto, int $sucursalId): Comprobante
+    {
+        return DB::transaction(function () use ($dto, $sucursalId): Comprobante {
+            $data = $dto->toArray();
+            $data['sucursal_id'] = $sucursalId; // FORZAR
+
+            return Comprobante::create($data);
+        });
+    }
+}
+```
+
+### 5.3 Controller
+
+```php
+public function store(StoreComprobanteRequest $request): RedirectResponse
+{
+    $this->service->crear($request->toDTO(), (int) session('sucursal_activa_id'));
+
+    return redirect()->route('comprobantes.index')->with('success', 'Registrado correctamente.');
+}
+```
+
+Los mensajes `success` y `error` se muestran solos como notificación.
+
+### 5.4 FormRequest y DTO
+
+- `sucursal_id` **no** es un campo validable ni una propiedad del DTO.
+- Las llaves foráneas hacia entidades de sucursal se validan con el alcance de la sucursal:
+
+```php
+'serie_id' => [
+    'required',
+    'integer',
+    Rule::exists('series', 'id')->where('sucursal_id', (int) session('sucursal_activa_id')),
+],
+```
+
+### 5.5 Rutas
+
+Van dentro del grupo `context` (exige empresa y sucursal activas). Toda ruta que lea o
+modifique un registro por su id lleva además `sucursal.owns`:
+
+```php
+Route::get('comprobantes', [ComprobanteController::class, 'index'])->name('comprobantes.index');
+Route::post('comprobantes', [ComprobanteController::class, 'store'])->name('comprobantes.store');
+Route::get('comprobantes/{comprobante}', [ComprobanteController::class, 'show'])
+    ->middleware('sucursal.owns')->name('comprobantes.show');
+Route::get('comprobantes/{comprobante}/pdf', [ComprobanteController::class, 'pdf'])
+    ->middleware('sucursal.owns')->name('comprobantes.pdf');
+```
+
+`sucursal.owns:comprobante` limita la verificación a un parámetro. Las rutas anidadas usan
+además `->scopeBindings()` para que el hijo pertenezca al padre de la URL.
+
+**Excepción:** la administración de empresas, sucursales y series trabaja sobre cualquier
+sucursal permitida, no solo la activa; se protege con `puedeGestionarEmpresa()` y no con
+`sucursal.owns`.
+
+### 5.6 Frontend (Vue)
+
+- **No** enviar `sucursal_id` en formularios de entidades de sucursal ni mostrar un selector.
+- El alta y la edición se hacen en **modales**, como Usuarios, Empresas y Sucursales.
+- Las páginas usan el layout de la aplicación (sidebar y apariencia); no crear layouts paralelos.
+- Colores con las variables del tema (`bg-primary`, `text-primary`…), nunca un color de marca
+  fijo: el usuario puede personalizarlo.
+
+---
+
+## 6. Reglas propias de facturación
+
+- **Correlativos:** el número sale de `Serie::incrementNumber()`, dentro de la misma
+  transacción que crea el comprobante. Nunca `max(numero) + 1` ni un número enviado por el cliente.
+- **Serie correcta:** la serie debe ser de la sucursal activa, del tipo de comprobante
+  (`NOTA_VENTA`, `BOLETA`, `FACTURA`) y estar `activo`.
+- **IGV:** sale de la configuración de la empresa dueña de la sucursal
+  (`$sucursal->empresa->configuracion->igv`), no de un 18 escrito en el código.
+- **Totales:** se calculan en el servidor. Los importes del frontend son solo informativos.
+- **Dinero:** columnas `decimal`, nunca `float`.
+- **Comprobantes emitidos:** no se editan ni se borran; se anulan o se corrigen con nota de
+  crédito, y queda el historial.
+- **Credenciales SUNAT:** claves y certificado van cifrados y en `$hidden`. Nunca se envían al
+  navegador ni se escriben en logs; un campo vacío conserva el valor guardado.
+- **Datos del emisor:** ubigeo, dirección y código de establecimiento salen de la sucursal.
+
+---
+
+## 7. Consulta de DNI y RUC
+
+- Pasa siempre por `App\Services\Sunat\ApiPeruService` (token en `APIPERU_TOKEN`).
+- El navegador llama a `/api/dni/{dni}` y `/api/ruc/{ruc}`; el token no sale del servidor.
+- No desactivar la verificación TLS ni guardar en logs el documento o la respuesta.
+- La consulta solo autocompleta: el formulario debe poder llenarse a mano si la API falla.
+- Se inicia sesión con **DNI** (`users.num_doc`) o correo.
+
+---
+
+## 8. Pruebas
+
+Las pruebas de tenant extienden `Tests\TenantTestCase`, que crea un tenant con su base de datos.
+
+```php
+class ComprobanteTest extends TenantTestCase
+{
+    public function test_only_the_active_branch_is_listed(): void
+    {
+        [$sucursalA, $sucursalB] = [Sucursal::factory()->create(), Sucursal::factory()->create()];
+
+        $this->actuarComo($this->usuario(), $sucursalA)->get('/comprobantes');
+    }
+}
+```
+
+Cada módulo con datos de sucursal debe cubrir:
+
+1. **Lectura:** el listado solo trae la sucursal activa.
+2. **Creación:** `sucursal_id` sale de la sesión aunque el request mande otro.
+3. **Acceso por id:** `sucursal.owns` responde 403 a registros de otra sucursal.
+4. **Roles:** un rol sin permiso recibe 403.
+
+---
+
+## 9. Entidades actuales
+
+| Entidad              | Tipo                | `BelongsToSucursal` | Protección                                                |
+| -------------------- | ------------------- | ------------------- | --------------------------------------------------------- |
+| Empresa              | Raíz                | —                   | `puedeGestionarEmpresa()`; alta y baja solo `super-admin` |
+| ConfiguracionEmpresa | De empresa          | —                   | A través de su empresa                                    |
+| Sucursal             | De empresa          | —                   | `puedeGestionarEmpresa()`; baja solo `super-admin`        |
+| Serie                | De sucursal         | ✅                  | Empresa de la sucursal + `scopeBindings()`                |
+| User                 | Catálogo del tenant | —                   | `rol:super-admin`                                         |
+| Role                 | Catálogo del tenant | —                   | Sembrado, sin edición                                     |
+| Tenant               | Central             | —                   | Solo `admin.CENTRAL_DOMAIN`                               |
+
+---
+
+## 10. Lista de verificación
+
+- [ ] La migración está en `database/migrations/tenant/` (o es realmente de la plataforma)
+- [ ] El modelo implementa `BelongsToSucursal` si tiene `sucursal_id`
+- [ ] El servicio recibe `int $sucursalId`, filtra los listados y lo fuerza al crear
+- [ ] El FormRequest autoriza de verdad y no valida `sucursal_id`
+- [ ] `Rule::exists` con alcance de sucursal para llaves foráneas
+- [ ] Rutas dentro de `context`, con `sucursal.owns` donde hay un id
+- [ ] El frontend no envía `sucursal_id`
+- [ ] Pruebas de aislamiento y de roles
+- [ ] `vendor/bin/pint --format agent`, `vendor/bin/phpstan analyse`,
+      `php artisan test --compact`, `npm run check`, `npm run types:check`

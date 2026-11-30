@@ -1,0 +1,20 @@
+services:
+  db:
+    image: postgres:16
+    container_name: factura_ya_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: factura_ya
+      POSTGRES_USER: factura_ya
+      POSTGRES_PASSWORD: factura_ya
+    ports:
+      - "5434:5432"
+    volumes:
+      - factura_ya_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U factura_ya -d factura_ya"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+volumes:
+  factura_ya_pgdata:
