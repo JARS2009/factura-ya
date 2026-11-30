@@ -299,6 +299,9 @@ del Alta PSE no se guarda.
 - El navegador llama a `/api/dni/{dni}` y `/api/ruc/{ruc}`; el token no sale del servidor.
 - No desactivar la verificación TLS ni guardar en logs el documento o la respuesta.
 - La consulta solo autocompleta: el formulario debe poder llenarse a mano si la API falla.
+- Guías: `ConsultaGuiaService` (rutas `facturacion/consultas/*`) trae ficha SUNAT,
+  establecimientos anexos, placa y licencia. Cada consulta gasta cupo (placa y licencia no
+  están en el plan gratuito): solo se llaman cuando el usuario las pide.
 - Se inicia sesión con **DNI** (`users.num_doc`) o correo.
 
 ---

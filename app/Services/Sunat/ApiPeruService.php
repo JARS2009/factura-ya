@@ -139,4 +139,89 @@ class ApiPeruService
             ];
         }
     }
+
+    /**
+     * Ficha del RUC tomada de SUNAT: nombre, estado, condición y domicilio fiscal.
+     *
+     * @return array{success: bool, data?: array<mixed>, error?: string, status?: int}
+     */
+    public function consultarRucSunat(string $ruc): array
+    {
+        return $this->consultar('ruc-sunat', ['ruc' => $ruc], 'SUNAT no tiene ese RUC.');
+    }
+
+    /**
+     * Establecimientos anexos declarados por un RUC (no incluye el domicilio fiscal).
+     *
+     * @return array{success: bool, data?: array<mixed>, error?: string, status?: int}
+     */
+    public function consultarEstablecimientos(string $ruc): array
+    {
+        return $this->consultar('ruc-establecimientos-anexos', ['ruc' => $ruc], 'El RUC no tiene establecimientos anexos.');
+    }
+
+    /**
+     * Ficha de un vehículo. No está en el plan gratuito de ApiPeru.
+     *
+     * @return array{success: bool, data?: array<mixed>, error?: string, status?: int}
+     */
+    public function consultarPlaca(string $placa): array
+    {
+        return $this->consultar('placa', ['placa' => $placa], 'No hay información de esa placa.');
+    }
+
+    /**
+     * Titular de una licencia de conducir. No está en el plan gratuito de ApiPeru.
+     *
+     * @return array{success: bool, data?: array<mixed>, error?: string, status?: int}
+     */
+    public function consultarLicencia(string $licencia): array
+    {
+        return $this->consultar('licencia-conducir', ['num_licencia' => $licencia], 'No hay información de esa licencia.');
+    }
+
+    /**
+     * Ni el dato consultado ni la respuesta se escriben en los logs.
+     *
+     * @param  array<string, string>  $cuerpo
+     * @return array{success: bool, data?: array<mixed>, error?: string, status?: int}
+     */
+    private function consultar(string $ruta, array $cuerpo, string $noEncontrado): array
+    {
+        if ($this->token === '') {
+            return ['success' => false, 'error' => 'La consulta no está configurada (falta APIPERU_TOKEN).'];
+        }
+
+        try {
+            $respuesta = Http::withToken($this->token)->acceptJson()->timeout(10)->post("{$this->baseUrl}/{$ruta}", $cuerpo);
+        } catch (ConnectionException) {
+            Log::warning('ApiPeru sin conexión', ['consulta' => $ruta]);
+
+            return ['success' => false, 'error' => 'El servicio de consulta no respondió. Intenta de nuevo.'];
+        }
+
+        $datos = $respuesta->json('data');
+
+        if ($respuesta->successful() && $respuesta->json('success') === true && is_array($datos)) {
+            return ['success' => true, 'data' => $datos];
+        }
+
+        $estado = $respuesta->status();
+
+        if ($estado === 404 || $respuesta->successful()) {
+            return ['success' => false, 'error' => $noEncontrado, 'status' => 404];
+        }
+
+        Log::warning('ApiPeru rechazó una consulta', ['consulta' => $ruta, 'status' => $estado]);
+
+        return [
+            'success' => false,
+            'status' => $estado,
+            'error' => match (true) {
+                $estado === 400 => 'El dato consultado no tiene un formato válido.',
+                in_array($estado, [401, 402, 403, 429], true) => 'ApiPeru no permitió la consulta: revisa el token, el plan y las consultas disponibles.',
+                default => 'El servicio de consulta no está disponible. Intenta de nuevo.',
+            },
+        ];
+    }
 }

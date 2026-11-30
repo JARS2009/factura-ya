@@ -43,6 +43,7 @@ class GuiaController extends Controller
                 'url' => route("{$ruta}.guias", absolute: false),
                 'impedimentos' => $this->guias->impedimentos($sucursal),
                 'hoy' => now()->toDateString(),
+                'ruc' => (string) $sucursal->empresa?->ruc,
             ],
             'origen' => [
                 'ubigeo' => (string) $sucursal->ubigeo,

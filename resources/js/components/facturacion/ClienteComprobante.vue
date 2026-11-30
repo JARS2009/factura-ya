@@ -12,6 +12,13 @@ import type { ClienteEmision } from '@/types/models/comprobante';
 const props = defineProps<{
     esFactura: boolean;
     errores: Partial<Record<string, string>>;
+    /** Las guías no llevan dirección del destinatario: la indica el punto de llegada. */
+    sinDireccion?: boolean;
+    etiquetaDocumento?: string;
+    /** Reemplaza la consulta de RUC, p. ej. para traer además sus establecimientos. */
+    buscarRuc?: (
+        ruc: string,
+    ) => Promise<{ nombre: string | null; direccion: string; aviso: string }>;
 }>();
 
 const cliente = defineModel<ClienteEmision>({ required: true });
@@ -84,6 +91,16 @@ async function buscar(): Promise<void> {
     aviso.value = '';
 
     try {
+        // Va antes del catálogo propio: ahí no están los establecimientos.
+        if (props.buscarRuc && tipo === '6' && /^\d{11}$/.test(documento)) {
+            const datos = await props.buscarRuc(documento);
+            cliente.value.nombre = datos.nombre ?? '';
+            cliente.value.direccion = datos.direccion;
+            aviso.value = datos.aviso;
+
+            return;
+        }
+
         const guardados = await consultarJson<ClienteEmision[]>(
             `/facturacion/clientes?q=${encodeURIComponent(documento)}`,
         );
@@ -138,7 +155,9 @@ onBeforeUnmount(() => clearTimeout(temporizador));
 <template>
     <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-12">
         <div class="space-y-1 sm:col-span-4">
-            <Label class="text-xs">Documento del cliente</Label>
+            <Label class="text-xs">{{
+                etiquetaDocumento ?? 'Documento del cliente'
+            }}</Label>
             <SearchSelect
                 :model-value="cliente.tipo_documento"
                 :options="
@@ -179,7 +198,10 @@ onBeforeUnmount(() => clearTimeout(temporizador));
             <InputError :message="errores['cliente.numero_documento']" />
         </div>
 
-        <div class="relative space-y-1 sm:col-span-6">
+        <div
+            class="relative space-y-1"
+            :class="sinDireccion ? 'sm:col-span-12' : 'sm:col-span-6'"
+        >
             <Label class="text-xs">{{
                 esFactura ? 'Razón social *' : 'Nombre'
             }}</Label>
@@ -217,7 +239,7 @@ onBeforeUnmount(() => clearTimeout(temporizador));
             <InputError :message="errores['cliente.nombre']" />
         </div>
 
-        <div class="space-y-1 sm:col-span-6">
+        <div v-if="!sinDireccion" class="space-y-1 sm:col-span-6">
             <Label class="text-xs">Dirección</Label>
             <Input v-model="cliente.direccion" maxlength="200" class="h-8" />
             <InputError :message="errores['cliente.direccion']" />

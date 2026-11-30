@@ -7,6 +7,7 @@ use App\Http\Controllers\Empresa\EmpresaController;
 use App\Http\Controllers\Empresa\EmpresaPseController;
 use App\Http\Controllers\Facturacion\BusquedaEmisionController;
 use App\Http\Controllers\Facturacion\ComprobanteController;
+use App\Http\Controllers\Facturacion\ConsultaGuiaController;
 use App\Http\Controllers\Facturacion\EmisionCertificadoController;
 use App\Http\Controllers\Facturacion\EmisionController;
 use App\Http\Controllers\Facturacion\EmisionPseController;
@@ -120,6 +121,17 @@ Route::middleware([
                     ->middleware('sucursal.owns')->name('notas.referencia');
 
                 Route::get('guias', [GuiaController::class, 'index'])->name('guias');
+                // Cada consulta gasta cupo de ApiPeru.
+                Route::middleware('throttle:30,1')->prefix('consultas')->name('consultas.')->group(function (): void {
+                    Route::get('contribuyente/{ruc}', [ConsultaGuiaController::class, 'contribuyente'])
+                        ->where('ruc', '[0-9]{11}')->name('contribuyente');
+                    Route::get('establecimientos/{ruc}', [ConsultaGuiaController::class, 'establecimientos'])
+                        ->where('ruc', '[0-9]{11}')->name('establecimientos');
+                    Route::get('placa/{placa}', [ConsultaGuiaController::class, 'vehiculo'])
+                        ->where('placa', '[A-Za-z0-9]{6,7}')->name('placa');
+                    Route::get('licencia/{licencia}', [ConsultaGuiaController::class, 'licencia'])
+                        ->where('licencia', '[A-Za-z0-9]{9,10}')->name('licencia');
+                });
                 Route::get('guias/emitidas', [GuiaController::class, 'emitidas'])->name('guias.emitidas');
                 Route::get('guias/referencia/{comprobante}', [GuiaController::class, 'referencia'])
                     ->middleware('sucursal.owns')->name('guias.referencia');

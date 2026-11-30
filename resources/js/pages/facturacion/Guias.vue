@@ -1,18 +1,25 @@
 <script setup lang="ts">
 import { Head, router, useForm } from '@inertiajs/vue3';
 import {
+    ClipboardList,
     Loader2,
-    MapPin,
+    Package,
     Plus,
     RefreshCw,
+    Route,
     Search,
     Send,
+    Trash2,
     Truck,
+    UserRound,
     X,
 } from '@lucide/vue';
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import ClienteComprobante from '@/components/facturacion/ClienteComprobante.vue';
+import PuntoTraslado from '@/components/facturacion/PuntoTraslado.vue';
+import SeccionFormulario from '@/components/facturacion/SeccionFormulario.vue';
 import InputError from '@/components/InputError.vue';
+import MenuAcciones from '@/components/shared/MenuAcciones.vue';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -22,6 +29,7 @@ import {
     DialogHeader,
     DialogTitle,
 } from '@/components/ui/dialog';
+import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { SearchSelect } from '@/components/ui/select';
@@ -37,7 +45,14 @@ import type {
     DocumentoEncontrado,
     ProductoEmision,
 } from '@/types/models/comprobante';
-import type { GuiaResumen } from '@/types/models/guia';
+import type {
+    ConsultaContribuyente,
+    ConsultaEstablecimientos,
+    ConsultaLicencia,
+    ConsultaVehiculo,
+    Establecimiento,
+    GuiaResumen,
+} from '@/types/models/guia';
 
 defineOptions({
     layout: {
@@ -61,6 +76,7 @@ const props = defineProps<{
         url: string;
         impedimentos: string[];
         hoy: string;
+        ruc: string;
     };
     origen: { ubigeo: string; direccion: string; cod_local: string };
     series: { id: number; codigo_serie: string; numero_actual: number }[];
@@ -123,10 +139,15 @@ const etiquetaTercero = computed(() => {
     return ['02', '07'].includes(form.motivo_traslado) ? 'Proveedor' : null;
 });
 
+// Con RUC la llegada se elige entre sus establecimientos.
 watch(
     () => form.destinatario.direccion,
     (direccion) => {
-        if (direccion && !form.llegada.direccion) {
+        if (
+            form.destinatario.tipo_documento !== '6' &&
+            direccion &&
+            !form.llegada.direccion
+        ) {
             form.llegada.direccion = direccion.slice(0, 150);
         }
     },
@@ -167,7 +188,7 @@ async function usarDocumento(id: number): Promise<void> {
     referencia.value = `${datos.tipo} ${datos.numero}`;
     busquedaDoc.value = '';
     form.items = datos.items.map((item) => ({ ...item }));
-    aviso.value = datos.items.length
+    avisos.bienes = datos.items.length
         ? ''
         : 'Ese documento solo tiene servicios: no hay bienes que trasladar.';
 
@@ -176,6 +197,13 @@ async function usarDocumento(id: number): Promise<void> {
             ...datos.destinatario,
             direccion: datos.destinatario.direccion ?? '',
         };
+
+        if (
+            datos.destinatario.tipo_documento === '6' &&
+            !destinatarioPropio.value
+        ) {
+            await cargarDirecciones('llegada');
+        }
     }
 }
 
@@ -184,70 +212,249 @@ function quitarDocumento(): void {
     referencia.value = null;
 }
 
-// ── Consultas de ayuda (RUC y DNI) ──────────────────────────────────────────
-const consultando = ref(false);
-const aviso = ref('');
+// ── Consultas de ayuda (ApiPeru) ────────────────────────────────────────────
+type Extremo = 'partida' | 'llegada';
 
-async function consultar(accion: () => Promise<void>): Promise<void> {
+const consultando = ref(false);
+const avisos = reactive({
+    partida: '',
+    llegada: '',
+    tercero: '',
+    transportista: '',
+    vehiculo: '',
+    conductor: '',
+    bienes: '',
+});
+
+async function consultar(
+    area: keyof typeof avisos,
+    accion: () => Promise<string>,
+): Promise<void> {
     if (consultando.value) {
         return;
     }
 
     consultando.value = true;
-    aviso.value = '';
+    avisos[area] = '';
 
     try {
-        await accion();
+        avisos[area] = await accion();
     } catch {
-        aviso.value = 'No se pudo consultar. Completa los datos a mano.';
+        avisos[area] = 'No se pudo consultar. Completa los datos a mano.';
     } finally {
         consultando.value = false;
     }
 }
 
-interface DatosRuc {
-    razon_social: string | null;
-    direccion: string | null;
-    ubigeo: string | null;
-    error: string | null;
+const esRuc = (numero: string) => /^\d{11}$/.test(numero);
+const sinSignos = (texto: string) =>
+    texto.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+
+// ── Establecimientos de partida y llegada ───────────────────────────────────
+const establecimientos = reactive({
+    partida: { ruc: '', lista: [] as Establecimiento[] },
+    llegada: { ruc: '', lista: [] as Establecimiento[] },
+});
+
+const rucDestino = computed(() => {
+    if (destinatarioPropio.value) {
+        return props.emision.ruc;
+    }
+
+    return form.destinatario.tipo_documento === '6'
+        ? form.destinatario.numero_documento.trim()
+        : '';
+});
+// En una compra o un recojo se parte del local del proveedor.
+const rucOrigen = computed(() =>
+    ['02', '07'].includes(form.motivo_traslado) &&
+    esRuc(form.tercero.numero_documento)
+        ? form.tercero.numero_documento
+        : props.emision.ruc,
+);
+
+const rucDe = (extremo: Extremo) =>
+    extremo === 'llegada' ? rucDestino.value : rucOrigen.value;
+const direccionesDe = (extremo: Extremo) =>
+    establecimientos[extremo].ruc === rucDe(extremo)
+        ? establecimientos[extremo].lista
+        : [];
+
+async function traerDirecciones(
+    extremo: Extremo,
+): Promise<ConsultaEstablecimientos> {
+    const ruc = rucDe(extremo);
+    const datos = await consultarJson<ConsultaEstablecimientos>(
+        `/facturacion/consultas/establecimientos/${ruc}`,
+    );
+
+    // El RUC pudo cambiar mientras respondía la consulta.
+    if (ruc !== rucDe(extremo)) {
+        return datos;
+    }
+
+    establecimientos[extremo] = { ruc, lista: datos.direcciones };
+
+    if (datos.direcciones.length === 1) {
+        const [unica] = datos.direcciones;
+        form[extremo] = {
+            ubigeo: unica.ubigeo,
+            direccion: unica.direccion,
+            cod_local: unica.codigo,
+        };
+    } else if (
+        !datos.direcciones.length &&
+        extremo === 'llegada' &&
+        !form.llegada.direccion
+    ) {
+        form.llegada.direccion = form.destinatario.direccion.slice(0, 150);
+    }
+
+    return datos;
 }
 
-const llegadaDesdeSunat = () =>
-    consultar(async () => {
-        const datos = await consultarJson<DatosRuc>(
-            `/api/ruc/${form.destinatario.numero_documento}`,
+const cargarDirecciones = (extremo: Extremo) =>
+    consultar(extremo, async () => {
+        const datos = await traerDirecciones(extremo);
+
+        return datos.error ?? datos.aviso ?? '';
+    });
+
+async function consultarDestinatario() {
+    avisos.llegada = '';
+    const datos = await traerDirecciones('llegada');
+
+    return {
+        nombre: datos.razon_social,
+        direccion: datos.direcciones[0]?.direccion ?? '',
+        aviso: datos.error ?? datos.aviso ?? '',
+    };
+}
+
+// Las direcciones de otro RUC no sirven.
+watch(rucDestino, (ruc) => {
+    if (establecimientos.llegada.ruc && establecimientos.llegada.ruc !== ruc) {
+        establecimientos.llegada = { ruc: '', lista: [] };
+        form.llegada = puntoInicial(false);
+        avisos.llegada = '';
+    }
+});
+
+// ── Proveedor, transportista, vehículo y conductor ──────────────────────────
+async function nombrePorDni(dni: string) {
+    return consultarJson<{
+        nombre_completo: string | null;
+        nombres: string | null;
+        apellido_paterno: string | null;
+        apellido_materno: string | null;
+        error: string | null;
+    }>(`/api/dni/${dni}`);
+}
+
+const buscarTercero = () =>
+    consultar('tercero', async () => {
+        const numero = form.tercero.numero_documento.trim();
+
+        if (/^\d{8}$/.test(numero)) {
+            const datos = await nombrePorDni(numero);
+            form.tercero.nombre = datos.nombre_completo ?? form.tercero.nombre;
+
+            return datos.error ?? '';
+        }
+
+        if (!esRuc(numero)) {
+            return 'Escribe un DNI de 8 dígitos o un RUC de 11.';
+        }
+
+        const datos = await consultarJson<ConsultaContribuyente>(
+            `/facturacion/consultas/contribuyente/${numero}`,
         );
-        form.llegada.ubigeo = datos.ubigeo ?? form.llegada.ubigeo;
-        form.llegada.direccion =
-            datos.direccion?.slice(0, 150) ?? form.llegada.direccion;
-        aviso.value = datos.error ?? '';
+        form.tercero.nombre = datos.razon_social ?? form.tercero.nombre;
+
+        return datos.error ?? datos.aviso ?? '';
     });
 
 const buscarTransportista = () =>
-    consultar(async () => {
-        const datos = await consultarJson<DatosRuc>(
-            `/api/ruc/${form.transportista.numero_documento}`,
+    consultar('transportista', async () => {
+        const numero = form.transportista.numero_documento.trim();
+
+        if (!esRuc(numero)) {
+            return 'Escribe el RUC de 11 dígitos.';
+        }
+
+        const datos = await consultarJson<ConsultaContribuyente>(
+            `/facturacion/consultas/contribuyente/${numero}`,
         );
         form.transportista.nombre = datos.razon_social ?? '';
-        aviso.value = datos.error ?? '';
+
+        return datos.error ?? datos.aviso ?? '';
+    });
+
+const vehiculo = ref<ConsultaVehiculo | null>(null);
+watch(
+    () => form.vehiculo_placa,
+    () => (vehiculo.value = null),
+);
+
+const buscarPlaca = () =>
+    consultar('vehiculo', async () => {
+        const placa = sinSignos(form.vehiculo_placa);
+        form.vehiculo_placa = placa;
+
+        if (!/^[A-Z0-9]{6,7}$/.test(placa)) {
+            return 'La placa tiene 6 o 7 letras y números.';
+        }
+
+        const datos = await consultarJson<ConsultaVehiculo>(
+            `/facturacion/consultas/placa/${placa}`,
+        );
+        vehiculo.value = datos.error ? null : datos;
+
+        return datos.error ?? '';
+    });
+
+const buscarLicencia = () =>
+    consultar('conductor', async () => {
+        const licencia = sinSignos(form.conductor.licencia);
+        form.conductor.licencia = licencia;
+
+        if (!/^[A-Z0-9]{9,10}$/.test(licencia)) {
+            return 'La licencia tiene 9 o 10 letras y números.';
+        }
+
+        const datos = await consultarJson<ConsultaLicencia>(
+            `/facturacion/consultas/licencia/${licencia}`,
+        );
+
+        if (!datos.error) {
+            form.conductor.tipo_documento =
+                datos.tipo_documento ?? form.conductor.tipo_documento;
+            form.conductor.numero_documento =
+                datos.numero_documento ?? form.conductor.numero_documento;
+            form.conductor.nombres = datos.nombres ?? form.conductor.nombres;
+            form.conductor.apellidos =
+                datos.apellidos ?? form.conductor.apellidos;
+        }
+
+        return datos.error ?? '';
     });
 
 const buscarConductor = () =>
-    consultar(async () => {
-        const datos = await consultarJson<{
-            nombres: string | null;
-            apellido_paterno: string | null;
-            apellido_materno: string | null;
-            error: string | null;
-        }>(`/api/dni/${form.conductor.numero_documento}`);
-        form.conductor.nombres = datos.nombres ?? '';
-        form.conductor.apellidos = [
-            datos.apellido_paterno,
-            datos.apellido_materno,
-        ]
-            .filter(Boolean)
-            .join(' ');
-        aviso.value = datos.error ?? '';
+    consultar('conductor', async () => {
+        const dni = form.conductor.numero_documento.trim();
+
+        if (!/^\d{8}$/.test(dni)) {
+            return 'El DNI tiene 8 dígitos.';
+        }
+
+        const datos = await nombrePorDni(dni);
+        form.conductor.nombres = datos.nombres ?? form.conductor.nombres;
+        form.conductor.apellidos =
+            [datos.apellido_paterno, datos.apellido_materno]
+                .filter(Boolean)
+                .join(' ') || form.conductor.apellidos;
+
+        return datos.error ?? '';
     });
 
 // ── Bienes ──────────────────────────────────────────────────────────────────
@@ -403,151 +610,154 @@ function reintentar(guia: GuiaResumen): void {
         </p>
 
         <div class="grid grid-cols-1 items-start gap-3 xl:grid-cols-2">
-            <!-- Traslado, destinatario y puntos -->
-            <section
-                class="space-y-3 rounded-xs border border-border/80 bg-card p-3 shadow-xs"
-            >
-                <div class="space-y-1">
-                    <Label class="text-xs"
-                        >Cargar desde una boleta o factura (opcional)</Label
-                    >
-                    <div
-                        v-if="referencia"
-                        class="flex items-center justify-between rounded-xs border border-primary/30 bg-primary/5 px-3 py-1.5 text-sm font-semibold"
-                    >
-                        {{ referencia }}
-                        <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-sm"
-                            aria-label="Quitar la referencia"
-                            @click="quitarDocumento"
+            <!-- Qué se traslada, a quién y por dónde -->
+            <div class="space-y-3">
+                <SeccionFormulario
+                    titulo="Datos del traslado"
+                    :icono="ClipboardList"
+                >
+                    <div class="space-y-1">
+                        <Label class="text-xs"
+                            >Cargar desde una boleta o factura (opcional)</Label
                         >
-                            <X class="size-4" />
-                        </Button>
-                    </div>
-                    <div v-else class="relative">
-                        <Search
-                            class="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
-                        />
-                        <Input
-                            v-model="busquedaDoc"
-                            placeholder="Número, cliente o documento..."
-                            class="h-8 pl-9"
-                            autocomplete="off"
-                            aria-label="Buscar boleta o factura"
-                            @input="buscarDocumento"
-                            @focus="buscarDocumento"
-                            @blur="listaDocs = false"
-                        />
                         <div
-                            v-if="listaDocs && documentos.length"
-                            class="absolute z-30 mt-1 max-h-60 w-full overflow-y-auto rounded-xs border border-border bg-popover p-1 shadow-md"
+                            v-if="referencia"
+                            class="flex items-center justify-between rounded-xs border border-primary/30 bg-primary/5 px-3 py-1 text-sm font-semibold"
                         >
-                            <button
-                                v-for="documento in documentos"
-                                :key="documento.id"
+                            {{ referencia }}
+                            <Button
                                 type="button"
-                                class="w-full cursor-pointer rounded-xs px-2 py-1.5 text-left text-xs hover:bg-accent"
-                                @mousedown.prevent="usarDocumento(documento.id)"
+                                variant="ghost"
+                                size="sm"
+                                @click="quitarDocumento"
                             >
-                                <span class="font-mono font-semibold">{{
-                                    documento.numero
-                                }}</span>
-                                · {{ documento.cliente }} ·
-                                {{ documento.fecha }}
-                            </button>
+                                <X class="size-4" /> Quitar
+                            </Button>
+                        </div>
+                        <div v-else class="relative">
+                            <Search
+                                class="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+                            />
+                            <Input
+                                v-model="busquedaDoc"
+                                placeholder="Número, cliente o documento..."
+                                class="h-8 pl-9"
+                                autocomplete="off"
+                                aria-label="Buscar boleta o factura"
+                                @input="buscarDocumento"
+                                @focus="buscarDocumento"
+                                @blur="listaDocs = false"
+                            />
+                            <div
+                                v-if="listaDocs && documentos.length"
+                                class="absolute z-30 mt-1 max-h-60 w-full overflow-y-auto rounded-xs border border-border bg-popover p-1 shadow-md"
+                            >
+                                <button
+                                    v-for="documento in documentos"
+                                    :key="documento.id"
+                                    type="button"
+                                    class="w-full cursor-pointer rounded-xs px-2 py-1.5 text-left text-xs hover:bg-accent"
+                                    @mousedown.prevent="
+                                        usarDocumento(documento.id)
+                                    "
+                                >
+                                    <span class="font-mono font-semibold">{{
+                                        documento.numero
+                                    }}</span>
+                                    · {{ documento.cliente }} ·
+                                    {{ documento.fecha }}
+                                </button>
+                            </div>
+                        </div>
+                        <InputError :message="errores.comprobante_id" />
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                        <div class="col-span-2 space-y-1">
+                            <Label class="text-xs">Motivo de traslado</Label>
+                            <SearchSelect
+                                v-model="form.motivo_traslado"
+                                :options="
+                                    motivos.map((m) => ({
+                                        value: m.codigo,
+                                        label: `${m.codigo} - ${m.nombre}`,
+                                    }))
+                                "
+                            />
+                        </div>
+                        <div class="space-y-1">
+                            <Label class="text-xs">Serie</Label>
+                            <SearchSelect
+                                v-model="form.serie_id"
+                                :options="
+                                    series.map((s) => ({
+                                        value: s.id,
+                                        label: s.codigo_serie,
+                                    }))
+                                "
+                                placeholder="Sin series"
+                            />
+                        </div>
+                        <div class="space-y-1">
+                            <Label class="text-xs">Correlativo</Label>
+                            <Input
+                                :model-value="serie?.numero_actual ?? '—'"
+                                readonly
+                                tabindex="-1"
+                                class="h-8 bg-muted/40 font-mono"
+                            />
+                        </div>
+                        <div
+                            v-if="form.motivo_traslado === '13'"
+                            class="col-span-2 space-y-1 sm:col-span-4"
+                        >
+                            <Label class="text-xs">Describe el motivo *</Label>
+                            <Input
+                                v-model="form.descripcion_motivo"
+                                maxlength="100"
+                                class="h-8"
+                            />
+                            <InputError :message="errores.descripcion_motivo" />
+                        </div>
+                        <div class="col-span-2 space-y-1">
+                            <Label class="text-xs">Inicio del traslado</Label>
+                            <Input
+                                v-model="form.fecha_traslado"
+                                type="date"
+                                :min="emision.hoy"
+                                class="h-8"
+                            />
+                        </div>
+                        <div class="space-y-1">
+                            <Label class="text-xs">Peso bruto (kg) *</Label>
+                            <Input
+                                v-model="form.peso_total"
+                                type="number"
+                                min="0"
+                                step="0.001"
+                                class="h-8 font-mono"
+                            />
+                        </div>
+                        <div class="space-y-1">
+                            <Label class="text-xs">Bultos</Label>
+                            <Input
+                                v-model="form.numero_bultos"
+                                type="number"
+                                min="1"
+                                class="h-8 font-mono"
+                            />
                         </div>
                     </div>
-                    <InputError :message="errores.comprobante_id" />
-                </div>
+                    <InputError
+                        :message="
+                            errores.serie_id ??
+                            errores.fecha_traslado ??
+                            errores.peso_total
+                        "
+                    />
+                </SeccionFormulario>
 
-                <div class="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                    <div class="space-y-1">
-                        <Label class="text-xs">Serie</Label>
-                        <SearchSelect
-                            v-model="form.serie_id"
-                            :options="
-                                series.map((s) => ({
-                                    value: s.id,
-                                    label: s.codigo_serie,
-                                }))
-                            "
-                            placeholder="Sin series"
-                        />
-                    </div>
-                    <div class="space-y-1">
-                        <Label class="text-xs">Correlativo</Label>
-                        <Input
-                            :model-value="serie?.numero_actual ?? '—'"
-                            readonly
-                            tabindex="-1"
-                            class="h-8 bg-muted/40 font-mono"
-                        />
-                    </div>
-                    <div class="space-y-1 sm:col-span-2">
-                        <Label class="text-xs">Motivo de traslado</Label>
-                        <SearchSelect
-                            v-model="form.motivo_traslado"
-                            :options="
-                                motivos.map((m) => ({
-                                    value: m.codigo,
-                                    label: `${m.codigo} - ${m.nombre}`,
-                                }))
-                            "
-                        />
-                    </div>
-                    <div
-                        v-if="form.motivo_traslado === '13'"
-                        class="space-y-1 sm:col-span-4"
-                    >
-                        <Label class="text-xs">Describe el motivo *</Label>
-                        <Input
-                            v-model="form.descripcion_motivo"
-                            maxlength="100"
-                            class="h-8"
-                        />
-                        <InputError :message="errores.descripcion_motivo" />
-                    </div>
-                    <div class="space-y-1">
-                        <Label class="text-xs">Inicio del traslado</Label>
-                        <Input
-                            v-model="form.fecha_traslado"
-                            type="date"
-                            :min="emision.hoy"
-                            class="h-8"
-                        />
-                    </div>
-                    <div class="space-y-1">
-                        <Label class="text-xs">Peso bruto (kg) *</Label>
-                        <Input
-                            v-model="form.peso_total"
-                            type="number"
-                            min="0"
-                            step="0.001"
-                            class="h-8 font-mono"
-                        />
-                    </div>
-                    <div class="space-y-1">
-                        <Label class="text-xs">Bultos</Label>
-                        <Input
-                            v-model="form.numero_bultos"
-                            type="number"
-                            min="1"
-                            class="h-8 font-mono"
-                        />
-                    </div>
-                </div>
-                <InputError
-                    :message="
-                        errores.serie_id ??
-                        errores.fecha_traslado ??
-                        errores.peso_total
-                    "
-                />
-
-                <div class="space-y-2 border-t border-border/60 pt-3">
-                    <p class="text-xs font-bold">Destinatario</p>
+                <SeccionFormulario titulo="Destinatario" :icono="UserRound">
                     <p
                         v-if="destinatarioPropio"
                         class="text-xs text-muted-foreground"
@@ -558,6 +768,9 @@ function reintentar(guia: GuiaResumen): void {
                         v-else
                         v-model="form.destinatario"
                         :es-factura="false"
+                        :buscar-ruc="consultarDestinatario"
+                        sin-direccion
+                        etiqueta-documento="Documento del destinatario"
                         :errores="{
                             'cliente.tipo_documento':
                                 errores['destinatario.tipo_documento'],
@@ -570,27 +783,39 @@ function reintentar(guia: GuiaResumen): void {
 
                     <div
                         v-if="etiquetaTercero"
-                        class="grid gap-2 sm:grid-cols-3"
+                        class="grid gap-2 border-t border-border/60 pt-3 sm:grid-cols-12"
                     >
-                        <div class="space-y-1">
+                        <div class="space-y-1 sm:col-span-4">
                             <Label class="text-xs"
                                 >RUC o DNI del
                                 {{ etiquetaTercero.toLowerCase() }}</Label
                             >
-                            <Input
-                                v-model="form.tercero.numero_documento"
-                                maxlength="11"
-                                class="h-8 font-mono"
-                                @input="
-                                    form.tercero.tipo_documento =
-                                        form.tercero.numero_documento.length ===
-                                        8
-                                            ? '1'
-                                            : '6'
-                                "
-                            />
+                            <div class="flex gap-1.5">
+                                <Input
+                                    v-model="form.tercero.numero_documento"
+                                    maxlength="11"
+                                    class="h-8 font-mono"
+                                    @keydown.enter.prevent="buscarTercero"
+                                    @input="
+                                        form.tercero.tipo_documento =
+                                            form.tercero.numero_documento
+                                                .length === 8
+                                                ? '1'
+                                                : '6'
+                                    "
+                                />
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    :disabled="consultando"
+                                    :aria-label="`Consultar el documento del ${etiquetaTercero.toLowerCase()}`"
+                                    @click="buscarTercero"
+                                >
+                                    <Search class="size-4" />
+                                </Button>
+                            </div>
                         </div>
-                        <div class="space-y-1 sm:col-span-2">
+                        <div class="space-y-1 sm:col-span-8">
                             <Label class="text-xs">{{ etiquetaTercero }}</Label>
                             <Input
                                 v-model="form.tercero.nombre"
@@ -598,8 +823,14 @@ function reintentar(guia: GuiaResumen): void {
                                 class="h-8"
                             />
                         </div>
+                        <p
+                            v-if="avisos.tercero"
+                            class="text-xs text-amber-700 sm:col-span-12 dark:text-amber-300"
+                        >
+                            {{ avisos.tercero }}
+                        </p>
                         <InputError
-                            class="sm:col-span-3"
+                            class="sm:col-span-12"
                             :message="
                                 errores.tercero ??
                                 errores['tercero.numero_documento'] ??
@@ -607,258 +838,337 @@ function reintentar(guia: GuiaResumen): void {
                             "
                         />
                     </div>
-                </div>
+                </SeccionFormulario>
 
-                <div class="space-y-2 border-t border-border/60 pt-3">
-                    <div
-                        v-for="punto in [
-                            {
-                                clave: 'partida' as const,
-                                texto: 'Punto de partida',
-                            },
-                            {
-                                clave: 'llegada' as const,
-                                texto: 'Punto de llegada',
-                            },
-                        ]"
-                        :key="punto.clave"
-                        class="space-y-1"
-                    >
-                        <div class="flex items-center justify-between">
-                            <p class="text-xs font-bold">{{ punto.texto }}</p>
-                            <Button
-                                v-if="
-                                    punto.clave === 'llegada' &&
-                                    !destinatarioPropio &&
-                                    form.destinatario.numero_documento
-                                        .length === 11
-                                "
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                :disabled="consultando"
-                                @click="llegadaDesdeSunat"
-                            >
-                                <MapPin class="size-4" /> Domicilio SUNAT
-                            </Button>
-                        </div>
-                        <div class="grid grid-cols-12 gap-2">
-                            <Input
-                                v-model="form[punto.clave].ubigeo"
-                                maxlength="6"
-                                placeholder="Ubigeo"
-                                inputmode="numeric"
-                                class="col-span-4 h-8 font-mono sm:col-span-2"
-                                :aria-label="`Ubigeo del ${punto.texto.toLowerCase()}`"
-                            />
-                            <Input
-                                v-model="form[punto.clave].direccion"
-                                maxlength="150"
-                                placeholder="Dirección"
-                                class="col-span-8 h-8"
-                                :class="
-                                    form.motivo_traslado === '04'
-                                        ? 'sm:col-span-8'
-                                        : 'sm:col-span-10'
-                                "
-                                :aria-label="`Dirección del ${punto.texto.toLowerCase()}`"
-                            />
-                            <Input
-                                v-if="form.motivo_traslado === '04'"
-                                v-model="form[punto.clave].cod_local"
-                                maxlength="4"
-                                placeholder="Local"
-                                class="col-span-4 h-8 font-mono sm:col-span-2"
-                                :aria-label="`Código de establecimiento del ${punto.texto.toLowerCase()}`"
-                            />
-                        </div>
-                        <InputError
-                            :message="
-                                errores[`${punto.clave}.ubigeo`] ??
-                                errores[`${punto.clave}.direccion`] ??
-                                errores[`${punto.clave}.cod_local`]
-                            "
-                        />
-                    </div>
-                </div>
-            </section>
-
-            <!-- Transporte y bienes -->
-            <section
-                class="space-y-3 rounded-xs border border-border/80 bg-card p-3 shadow-xs"
-            >
-                <div class="grid grid-cols-2 gap-1.5">
-                    <Button
-                        v-for="modalidad in [
-                            { valor: '02', texto: 'Transporte privado' },
-                            { valor: '01', texto: 'Transporte público' },
-                        ]"
-                        :key="modalidad.valor"
-                        type="button"
-                        size="sm"
-                        :variant="
-                            form.modalidad === modalidad.valor
-                                ? 'default'
-                                : 'outline'
+                <SeccionFormulario titulo="Ruta" :icono="Route">
+                    <PuntoTraslado
+                        v-model="form.partida"
+                        extremo="partida"
+                        :establecimientos="direccionesDe('partida')"
+                        :puede-consultar="esRuc(rucDe('partida'))"
+                        :consultando="consultando"
+                        :pide-codigo="form.motivo_traslado === '04'"
+                        :aviso="avisos.partida"
+                        :error="
+                            errores['partida.ubigeo'] ??
+                            errores['partida.direccion'] ??
+                            errores['partida.cod_local']
                         "
-                        :aria-pressed="form.modalidad === modalidad.valor"
-                        @click="form.modalidad = modalidad.valor"
-                    >
-                        <Truck class="size-4" /> {{ modalidad.texto }}
-                    </Button>
-                </div>
-
-                <div
-                    v-if="form.modalidad === '01'"
-                    class="grid gap-2 sm:grid-cols-2"
-                >
-                    <div class="space-y-1">
-                        <Label class="text-xs">RUC del transportista</Label>
-                        <div class="flex gap-1.5">
-                            <Input
-                                v-model="form.transportista.numero_documento"
-                                maxlength="11"
-                                class="h-8 font-mono"
-                                @keydown.enter.prevent="buscarTransportista"
-                            />
-                            <Button
-                                type="button"
-                                size="sm"
-                                :disabled="consultando"
-                                aria-label="Consultar el RUC del transportista"
-                                @click="buscarTransportista"
-                            >
-                                <Search class="size-4" />
-                            </Button>
-                        </div>
-                    </div>
-                    <div class="space-y-1">
-                        <Label class="text-xs">Razón social</Label>
-                        <Input
-                            v-model="form.transportista.nombre"
-                            maxlength="200"
-                            class="h-8"
-                        />
-                    </div>
-                    <div class="space-y-1">
-                        <Label class="text-xs">Registro MTC</Label>
-                        <Input
-                            v-model="form.transportista.numero_mtc"
-                            maxlength="20"
-                            class="h-8"
-                        />
-                    </div>
-                    <div class="space-y-1">
-                        <Label class="text-xs">Entrega al transportista</Label>
-                        <Input
-                            v-model="form.fecha_entrega"
-                            type="date"
-                            :min="emision.hoy"
-                            class="h-8"
-                        />
-                    </div>
-                    <InputError
-                        class="sm:col-span-2"
-                        :message="
-                            errores.transportista ??
-                            errores['transportista.numero_documento'] ??
-                            errores['transportista.nombre'] ??
-                            errores.fecha_entrega
-                        "
+                        @consultar="cargarDirecciones('partida')"
                     />
-                </div>
+                    <PuntoTraslado
+                        v-model="form.llegada"
+                        extremo="llegada"
+                        :establecimientos="direccionesDe('llegada')"
+                        :puede-consultar="esRuc(rucDe('llegada'))"
+                        :consultando="consultando"
+                        :pide-codigo="form.motivo_traslado === '04'"
+                        :aviso="avisos.llegada"
+                        :error="
+                            errores['llegada.ubigeo'] ??
+                            errores['llegada.direccion'] ??
+                            errores['llegada.cod_local']
+                        "
+                        @consultar="cargarDirecciones('llegada')"
+                    />
+                </SeccionFormulario>
+            </div>
 
-                <div v-else class="space-y-2">
-                    <label
-                        class="flex cursor-pointer items-center gap-2 text-sm"
-                    >
-                        <input
-                            v-model="form.vehiculo_m1l"
-                            type="checkbox"
-                            class="size-4 accent-primary"
-                        />
-                        Vehículo M1 o L (auto o moto): sin placa ni conductor
-                    </label>
+            <!-- Cómo viaja y qué lleva -->
+            <div class="space-y-3">
+                <SeccionFormulario titulo="Transporte" :icono="Truck">
+                    <div class="grid grid-cols-2 gap-1.5">
+                        <Button
+                            v-for="modalidad in [
+                                { valor: '02', texto: 'Transporte privado' },
+                                { valor: '01', texto: 'Transporte público' },
+                            ]"
+                            :key="modalidad.valor"
+                            type="button"
+                            size="sm"
+                            :variant="
+                                form.modalidad === modalidad.valor
+                                    ? 'default'
+                                    : 'outline'
+                            "
+                            :aria-pressed="form.modalidad === modalidad.valor"
+                            @click="form.modalidad = modalidad.valor"
+                        >
+                            {{ modalidad.texto }}
+                        </Button>
+                    </div>
+
                     <div
-                        v-if="!form.vehiculo_m1l"
+                        v-if="form.modalidad === '01'"
                         class="grid gap-2 sm:grid-cols-2"
                     >
                         <div class="space-y-1">
-                            <Label class="text-xs">Placa</Label>
-                            <Input
-                                v-model="form.vehiculo_placa"
-                                maxlength="10"
-                                class="h-8 font-mono uppercase"
-                            />
-                            <InputError :message="errores.vehiculo_placa" />
-                        </div>
-                        <div class="space-y-1">
-                            <Label class="text-xs">DNI del conductor</Label>
+                            <Label class="text-xs">RUC del transportista</Label>
                             <div class="flex gap-1.5">
                                 <Input
-                                    v-model="form.conductor.numero_documento"
-                                    maxlength="15"
+                                    v-model="
+                                        form.transportista.numero_documento
+                                    "
+                                    maxlength="11"
                                     class="h-8 font-mono"
-                                    @keydown.enter.prevent="buscarConductor"
+                                    @keydown.enter.prevent="buscarTransportista"
                                 />
                                 <Button
                                     type="button"
                                     size="sm"
                                     :disabled="consultando"
-                                    aria-label="Consultar el DNI del conductor"
-                                    @click="buscarConductor"
+                                    aria-label="Consultar el RUC del transportista"
+                                    @click="buscarTransportista"
                                 >
                                     <Search class="size-4" />
                                 </Button>
                             </div>
                         </div>
                         <div class="space-y-1">
-                            <Label class="text-xs">Nombres</Label>
+                            <Label class="text-xs">Razón social</Label>
                             <Input
-                                v-model="form.conductor.nombres"
-                                maxlength="100"
+                                v-model="form.transportista.nombre"
+                                maxlength="200"
                                 class="h-8"
                             />
                         </div>
                         <div class="space-y-1">
-                            <Label class="text-xs">Apellidos</Label>
+                            <Label class="text-xs">Registro MTC</Label>
                             <Input
-                                v-model="form.conductor.apellidos"
-                                maxlength="100"
+                                v-model="form.transportista.numero_mtc"
+                                maxlength="20"
                                 class="h-8"
                             />
                         </div>
                         <div class="space-y-1">
-                            <Label class="text-xs">Licencia de conducir</Label>
+                            <Label class="text-xs"
+                                >Entrega al transportista</Label
+                            >
                             <Input
-                                v-model="form.conductor.licencia"
-                                maxlength="12"
-                                class="h-8 font-mono uppercase"
+                                v-model="form.fecha_entrega"
+                                type="date"
+                                :min="emision.hoy"
+                                class="h-8"
                             />
                         </div>
+                        <p
+                            v-if="avisos.transportista"
+                            class="text-xs text-amber-700 sm:col-span-2 dark:text-amber-300"
+                        >
+                            {{ avisos.transportista }}
+                        </p>
                         <InputError
                             class="sm:col-span-2"
                             :message="
-                                errores.conductor ??
-                                errores['conductor.numero_documento'] ??
-                                errores['conductor.nombres'] ??
-                                errores['conductor.apellidos'] ??
-                                errores['conductor.licencia']
+                                errores.transportista ??
+                                errores['transportista.numero_documento'] ??
+                                errores['transportista.nombre'] ??
+                                errores.fecha_entrega
                             "
                         />
                     </div>
-                </div>
 
-                <p
-                    v-if="aviso"
-                    class="text-xs text-amber-700 dark:text-amber-300"
-                >
-                    {{ aviso }}
-                </p>
+                    <template v-else>
+                        <label
+                            class="flex cursor-pointer items-center gap-2 text-sm"
+                        >
+                            <input
+                                v-model="form.vehiculo_m1l"
+                                type="checkbox"
+                                class="size-4 accent-primary"
+                            />
+                            Vehículo M1 o L (auto o moto): sin placa ni
+                            conductor
+                        </label>
 
-                <div class="space-y-2 border-t border-border/60 pt-3">
-                    <div class="flex gap-2">
-                        <div class="relative flex-1">
+                        <template v-if="!form.vehiculo_m1l">
+                            <div
+                                class="space-y-2 border-t border-border/60 pt-3"
+                            >
+                                <p
+                                    class="text-[11px] font-bold tracking-wider text-muted-foreground uppercase"
+                                >
+                                    Vehículo
+                                </p>
+                                <div
+                                    class="grid items-end gap-2 sm:grid-cols-2"
+                                >
+                                    <div class="space-y-1">
+                                        <Label class="text-xs">Placa</Label>
+                                        <div class="flex gap-1.5">
+                                            <Input
+                                                v-model="form.vehiculo_placa"
+                                                maxlength="10"
+                                                class="h-8 font-mono uppercase"
+                                                @keydown.enter.prevent="
+                                                    buscarPlaca
+                                                "
+                                            />
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                :disabled="consultando"
+                                                aria-label="Consultar la placa"
+                                                @click="buscarPlaca"
+                                            >
+                                                <Search class="size-4" />
+                                            </Button>
+                                        </div>
+                                    </div>
+                                    <div
+                                        v-if="vehiculo"
+                                        class="flex min-h-8 flex-wrap items-center gap-2 text-xs"
+                                    >
+                                        <span class="font-semibold">{{
+                                            vehiculo.descripcion
+                                        }}</span>
+                                        <Badge
+                                            v-if="vehiculo.categoria"
+                                            variant="outline"
+                                            >Categoría
+                                            {{ vehiculo.categoria }}</Badge
+                                        >
+                                    </div>
+                                </div>
+                                <Button
+                                    v-if="vehiculo?.liviano"
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    @click="form.vehiculo_m1l = true"
+                                >
+                                    Es M1 o L: omitir placa y conductor
+                                </Button>
+                                <p
+                                    v-if="avisos.vehiculo"
+                                    class="text-xs text-amber-700 dark:text-amber-300"
+                                >
+                                    {{ avisos.vehiculo }}
+                                </p>
+                                <InputError :message="errores.vehiculo_placa" />
+                            </div>
+
+                            <div
+                                class="space-y-2 border-t border-border/60 pt-3"
+                            >
+                                <p
+                                    class="text-[11px] font-bold tracking-wider text-muted-foreground uppercase"
+                                >
+                                    Conductor
+                                </p>
+                                <div class="grid gap-2 sm:grid-cols-2">
+                                    <div class="space-y-1">
+                                        <Label class="text-xs"
+                                            >Licencia de conducir</Label
+                                        >
+                                        <div class="flex gap-1.5">
+                                            <Input
+                                                v-model="
+                                                    form.conductor.licencia
+                                                "
+                                                maxlength="12"
+                                                class="h-8 font-mono uppercase"
+                                                @keydown.enter.prevent="
+                                                    buscarLicencia
+                                                "
+                                            />
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                :disabled="consultando"
+                                                aria-label="Consultar la licencia de conducir"
+                                                @click="buscarLicencia"
+                                            >
+                                                <Search class="size-4" />
+                                            </Button>
+                                        </div>
+                                    </div>
+                                    <div class="space-y-1">
+                                        <Label class="text-xs">Documento</Label>
+                                        <div class="flex gap-1.5">
+                                            <select
+                                                v-model="
+                                                    form.conductor
+                                                        .tipo_documento
+                                                "
+                                                class="h-8 shrink-0 rounded-xs border border-input bg-background px-2 text-xs"
+                                                aria-label="Tipo de documento del conductor"
+                                            >
+                                                <option value="1">DNI</option>
+                                                <option value="4">
+                                                    Carné ext.
+                                                </option>
+                                                <option value="7">
+                                                    Pasaporte
+                                                </option>
+                                            </select>
+                                            <Input
+                                                v-model="
+                                                    form.conductor
+                                                        .numero_documento
+                                                "
+                                                maxlength="15"
+                                                class="h-8 font-mono"
+                                                aria-label="Número de documento del conductor"
+                                                @keydown.enter.prevent="
+                                                    buscarConductor
+                                                "
+                                            />
+                                            <Button
+                                                v-if="
+                                                    form.conductor
+                                                        .tipo_documento === '1'
+                                                "
+                                                type="button"
+                                                size="sm"
+                                                :disabled="consultando"
+                                                aria-label="Consultar el DNI del conductor"
+                                                @click="buscarConductor"
+                                            >
+                                                <Search class="size-4" />
+                                            </Button>
+                                        </div>
+                                    </div>
+                                    <div class="space-y-1">
+                                        <Label class="text-xs">Nombres</Label>
+                                        <Input
+                                            v-model="form.conductor.nombres"
+                                            maxlength="100"
+                                            class="h-8"
+                                        />
+                                    </div>
+                                    <div class="space-y-1">
+                                        <Label class="text-xs">Apellidos</Label>
+                                        <Input
+                                            v-model="form.conductor.apellidos"
+                                            maxlength="100"
+                                            class="h-8"
+                                        />
+                                    </div>
+                                </div>
+                                <p
+                                    v-if="avisos.conductor"
+                                    class="text-xs text-amber-700 dark:text-amber-300"
+                                >
+                                    {{ avisos.conductor }}
+                                </p>
+                                <InputError
+                                    :message="
+                                        errores.conductor ??
+                                        errores['conductor.numero_documento'] ??
+                                        errores['conductor.nombres'] ??
+                                        errores['conductor.apellidos'] ??
+                                        errores['conductor.licencia']
+                                    "
+                                />
+                            </div>
+                        </template>
+                    </template>
+                </SeccionFormulario>
+
+                <SeccionFormulario titulo="Bienes a trasladar" :icono="Package">
+                    <div class="flex flex-wrap gap-2">
+                        <div class="relative min-w-52 flex-1">
                             <Search
                                 class="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
                             />
@@ -910,54 +1220,92 @@ function reintentar(guia: GuiaResumen): void {
                     </div>
 
                     <div
-                        v-for="(item, indice) in form.items"
-                        :key="indice"
-                        class="grid grid-cols-12 items-center gap-1.5"
+                        class="overflow-x-auto rounded-xs border border-border/80"
                     >
-                        <Input
-                            v-model="item.cantidad"
-                            type="number"
-                            min="0"
-                            step="any"
-                            class="col-span-3 h-8 text-right font-mono sm:col-span-2"
-                            :aria-label="`Cantidad del bien ${indice + 1}`"
-                        />
-                        <select
-                            v-model="item.unidad_medida"
-                            class="col-span-3 h-8 rounded-xs border border-input bg-background px-1 text-xs sm:col-span-2"
-                            :aria-label="`Unidad del bien ${indice + 1}`"
-                        >
-                            <option
-                                v-for="unidad in unidades"
-                                :key="unidad"
-                                :value="unidad"
+                        <table class="w-full text-left text-sm">
+                            <thead
+                                class="bg-muted/40 text-xs text-muted-foreground"
                             >
-                                {{ unidad }}
-                            </option>
-                        </select>
-                        <Input
-                            v-model="item.descripcion"
-                            maxlength="250"
-                            placeholder="Descripción"
-                            class="col-span-5 h-8 sm:col-span-7"
-                            :aria-label="`Descripción del bien ${indice + 1}`"
-                        />
-                        <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-sm"
-                            class="col-span-1"
-                            :aria-label="`Quitar el bien ${indice + 1}`"
-                            @click="form.items.splice(indice, 1)"
+                                <tr>
+                                    <th class="w-24 px-2 py-2">Cantidad</th>
+                                    <th class="w-24 px-2 py-2">Unidad</th>
+                                    <th class="px-2 py-2">Descripción</th>
+                                    <th class="px-2 py-2 text-right">
+                                        Acciones
+                                    </th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-border/60">
+                                <tr
+                                    v-for="(item, indice) in form.items"
+                                    :key="indice"
+                                >
+                                    <td class="px-2 py-1.5">
+                                        <Input
+                                            v-model="item.cantidad"
+                                            type="number"
+                                            min="0"
+                                            step="any"
+                                            class="h-8 text-right font-mono"
+                                            :aria-label="`Cantidad del bien ${indice + 1}`"
+                                        />
+                                    </td>
+                                    <td class="px-2 py-1.5">
+                                        <select
+                                            v-model="item.unidad_medida"
+                                            class="h-8 w-full rounded-xs border border-input bg-background px-1 text-xs"
+                                            :aria-label="`Unidad del bien ${indice + 1}`"
+                                        >
+                                            <option
+                                                v-for="unidad in unidades"
+                                                :key="unidad"
+                                                :value="unidad"
+                                            >
+                                                {{ unidad }}
+                                            </option>
+                                        </select>
+                                    </td>
+                                    <td class="px-2 py-1.5">
+                                        <Input
+                                            v-model="item.descripcion"
+                                            maxlength="250"
+                                            placeholder="Descripción"
+                                            class="h-8 min-w-40"
+                                            :aria-label="`Descripción del bien ${indice + 1}`"
+                                        />
+                                    </td>
+                                    <td class="px-2 py-1.5 text-right">
+                                        <MenuAcciones
+                                            :nombre="
+                                                item.descripcion ||
+                                                `Bien ${indice + 1}`
+                                            "
+                                        >
+                                            <DropdownMenuItem
+                                                variant="destructive"
+                                                @select="
+                                                    form.items.splice(indice, 1)
+                                                "
+                                            >
+                                                <Trash2 class="size-4" /> Quitar
+                                            </DropdownMenuItem>
+                                        </MenuAcciones>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                        <p
+                            v-if="!form.items.length"
+                            class="py-6 text-center text-xs text-muted-foreground"
                         >
-                            <X class="size-4" />
-                        </Button>
+                            Agrega los bienes que se trasladan.
+                        </p>
                     </div>
                     <p
-                        v-if="!form.items.length"
-                        class="py-4 text-center text-xs text-muted-foreground"
+                        v-if="avisos.bienes"
+                        class="text-xs text-amber-700 dark:text-amber-300"
                     >
-                        Agrega los bienes que se trasladan.
+                        {{ avisos.bienes }}
                     </p>
                     <ul
                         v-if="erroresDeItems.length"
@@ -967,16 +1315,17 @@ function reintentar(guia: GuiaResumen): void {
                             {{ mensaje }}
                         </li>
                     </ul>
-                </div>
 
-                <div class="space-y-1">
-                    <Label class="text-xs">Observaciones</Label>
-                    <Input
-                        v-model="form.observaciones"
-                        maxlength="250"
-                        class="h-8"
-                    />
-                </div>
+                    <div class="space-y-1">
+                        <Label class="text-xs">Observaciones</Label>
+                        <Input
+                            v-model="form.observaciones"
+                            maxlength="250"
+                            class="h-8"
+                        />
+                    </div>
+                </SeccionFormulario>
+
                 <InputError :message="errores.emision" />
                 <Button
                     type="button"
@@ -992,7 +1341,7 @@ function reintentar(guia: GuiaResumen): void {
                     <Send v-else class="size-4" />
                     {{ form.processing ? 'Enviando…' : 'Emitir guía' }}
                 </Button>
-            </section>
+            </div>
         </div>
 
         <Dialog v-model:open="resultadoAbierto">
