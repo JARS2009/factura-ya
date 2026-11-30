@@ -117,9 +117,8 @@ const sucursalesFiltradas = computed(() => {
 
 // ── Presentación ─────────────────────────────────────────────────────────────
 const page = usePage();
-const primerNombre = computed(
-    () => page.props.auth.user?.name.trim().split(/\s+/)[0] ?? '',
-);
+// El nombre va completo: según su origen puede empezar por los apellidos.
+const nombreUsuario = computed(() => page.props.auth.user?.name ?? '');
 
 const claseTarjetaNueva =
     'flex min-h-56 cursor-pointer flex-col items-center justify-center gap-2 rounded-md border border-dashed text-sm font-medium text-muted-foreground transition-colors outline-none hover:border-primary hover:bg-primary/5 hover:text-primary focus-visible:ring-[3px] focus-visible:ring-ring/50';
@@ -680,7 +679,7 @@ function ejecutarEliminarSucursal() {
             >
                 <div class="flex min-w-0 flex-col gap-1">
                     <p class="text-sm text-muted-foreground">
-                        Hola, {{ primerNombre }}
+                        Hola, {{ nombreUsuario }}
                     </p>
                     <h1
                         class="text-2xl font-semibold tracking-tight text-balance sm:text-3xl"
@@ -816,7 +815,7 @@ function ejecutarEliminarSucursal() {
                                     v-if="empresa.logo_url"
                                     :src="empresa.logo_url"
                                     alt=""
-                                    class="size-full object-cover"
+                                    class="size-full bg-white object-contain p-0.5"
                                 />
                                 <template v-else>{{
                                     siglas(empresa.nombre)

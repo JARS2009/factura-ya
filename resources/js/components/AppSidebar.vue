@@ -3,7 +3,6 @@ import { Link, usePage } from '@inertiajs/vue3';
 import {
     Building2,
     LayoutGrid,
-    ReceiptText,
     RefreshCw,
     Settings,
     Store,
@@ -13,6 +12,7 @@ import { computed } from 'vue';
 import NavFacturacion from '@/components/NavFacturacion.vue';
 import NavMain from '@/components/NavMain.vue';
 import NavUser from '@/components/NavUser.vue';
+import LogoFactuNext from '@/components/shared/LogoFactuNext.vue';
 import {
     Sidebar,
     SidebarContent,
@@ -29,8 +29,6 @@ const page = usePage();
 const { esSuperAdmin, esAdministrador } = useRol();
 
 const isCentral = computed(() => Boolean(page.props.isCentral));
-
-const currentTenant = computed(() => page.props.currentTenant ?? null);
 
 const contexto = computed(() => page.props.contexto ?? null);
 
@@ -109,50 +107,26 @@ const homeUrl = computed(() =>
                         />
                     </Link>
                 </SidebarMenuItem>
+                <!-- Sin logo de empresa: se muestra la marca FactuNext -->
                 <SidebarMenuItem v-else>
                     <SidebarMenuButton
                         size="lg"
                         as-child
-                        class="h-11 rounded-lg transition-colors group-data-[collapsible=icon]:mx-auto group-data-[collapsible=icon]:size-10 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0 hover:bg-slate-100 dark:hover:bg-slate-800"
+                        class="h-auto min-h-11 rounded-lg transition-colors group-data-[collapsible=icon]:mx-auto group-data-[collapsible=icon]:size-10 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0"
                     >
                         <Link
                             :href="homeUrl"
-                            class="flex w-full items-center gap-3 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:gap-0"
+                            class="flex w-full flex-col items-center justify-center gap-1"
                         >
-                            <div
-                                class="flex aspect-square size-9 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-xs group-data-[collapsible=icon]:mx-auto"
+                            <LogoFactuNext
+                                class="text-[2.5rem] group-data-[collapsible=icon]:gap-0 group-data-[collapsible=icon]:text-[1.6rem] group-data-[collapsible=icon]:[&_.texto-logo]:hidden"
+                            />
+                            <span
+                                v-if="isCentral"
+                                class="text-[11px] font-medium text-muted-foreground group-data-[collapsible=icon]:hidden"
                             >
-                                <Building2 v-if="isCentral" class="size-5" />
-                                <ReceiptText v-else class="size-5" />
-                            </div>
-                            <div
-                                class="grid flex-1 text-left text-sm leading-tight transition-opacity duration-200 group-data-[collapsible=icon]:hidden"
-                            >
-                                <span
-                                    class="truncate font-bold tracking-tight text-slate-900 dark:text-slate-100"
-                                >
-                                    {{
-                                        isCentral
-                                            ? 'Sistema de Gestión'
-                                            : currentTenant?.name ||
-                                              'Mi Negocio'
-                                    }}
-                                </span>
-                                <span
-                                    class="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400"
-                                >
-                                    <template v-if="isCentral"
-                                        >Panel Central</template
-                                    >
-                                    <template v-else>
-                                        {{
-                                            contexto?.sucursal_nombre ||
-                                            currentTenant?.subdomain ||
-                                            'Local'
-                                        }}
-                                    </template>
-                                </span>
-                            </div>
+                                Panel Central
+                            </span>
                         </Link>
                     </SidebarMenuButton>
                 </SidebarMenuItem>

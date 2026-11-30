@@ -5,12 +5,12 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Facturacion;
 
 use App\Http\Controllers\Controller;
-use App\Models\Comprobante;
 use App\Models\ConfiguracionEmpresa;
 use App\Models\MetodoPago;
 use App\Models\Serie;
 use App\Models\Sucursal;
 use App\Services\Facturacion\FacturacionService;
+use App\Traits\PresentaComprobante;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -18,6 +18,8 @@ use Inertia\Response;
 /** Pantalla única de emisión de boletas y facturas. */
 class EmisionController extends Controller
 {
+    use PresentaComprobante;
+
     public function __construct(private readonly FacturacionService $facturacion) {}
 
     public function index(Request $request): Response
@@ -69,47 +71,7 @@ class EmisionController extends Controller
                     ->values(),
             ],
             'pendientes' => $this->facturacion->pendientes($sucursalId)->map($this->presentar(...)),
-            'resultado' => function () use ($request, $sucursalId): ?array {
-                $comprobante = $request->session()->has('comprobante_emitido')
-                    ? Comprobante::query()
-                        ->where('sucursal_id', $sucursalId)
-                        ->whereKey($request->session()->get('comprobante_emitido'))
-                        ->first()
-                    : null;
-
-                return $comprobante ? $this->presentar($comprobante) : null;
-            },
+            'resultado' => fn (): ?array => $this->resultadoDeLaSesion($request, $sucursalId),
         ]);
-    }
-
-    /** @return array<string, mixed> */
-    private function presentar(Comprobante $comprobante): array
-    {
-        $base = "/facturacion/comprobantes/{$comprobante->id}";
-        $ruta = $comprobante->metodo_emision === ConfiguracionEmpresa::METODO_PSE ? 'pse' : 'certificado';
-        $porPse = $comprobante->metodo_emision === ConfiguracionEmpresa::METODO_PSE && $comprobante->facturalo_documento_id;
-        $aceptado = $comprobante->estado === Comprobante::ESTADO_ACEPTADO;
-
-        return [
-            'id' => $comprobante->id,
-            'numero' => $comprobante->numero,
-            'tipo_documento' => $comprobante->tipo_documento,
-            'cliente' => $comprobante->cliente_nombre,
-            'moneda' => $comprobante->moneda,
-            'total' => $comprobante->mto_imp_venta,
-            'estado' => $comprobante->estado,
-            'entorno' => $comprobante->entorno,
-            'metodo' => $comprobante->metodo_emision,
-            'codigo' => $comprobante->sunat_codigo,
-            'mensaje' => $comprobante->sunat_mensaje,
-            'notas' => $comprobante->sunat_notas ?? [],
-            'pdf_url' => "{$base}/pdf",
-            'ticket_url' => "{$base}/pdf?formato=ticket",
-            'xml_url' => $comprobante->xml_path || ($porPse && $aceptado) ? "{$base}/xml" : null,
-            'cdr_url' => $comprobante->cdr_path || ($porPse && $aceptado) ? "{$base}/cdr" : null,
-            'reintentar_url' => $comprobante->estado === Comprobante::ESTADO_PENDIENTE
-                ? "/facturacion/{$ruta}/comprobantes/{$comprobante->id}/reintentar"
-                : null,
-        ];
     }
 }

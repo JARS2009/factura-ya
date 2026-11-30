@@ -28,6 +28,13 @@ defineEmits<{ reintentar: [comprobante: ComprobanteResumen] }>();
 
 const abierto = defineModel<boolean>('abierto', { required: true });
 
+const nombres = {
+    '01': 'Factura',
+    '03': 'Boleta',
+    '07': 'Nota de crédito',
+    '08': 'Nota de débito',
+};
+
 const estado = computed(() => {
     switch (props.comprobante?.estado) {
         case 'aceptado':
@@ -62,11 +69,7 @@ const estado = computed(() => {
                         class="size-5"
                         :class="estado.clase"
                     />
-                    {{
-                        comprobante.tipo_documento === '01'
-                            ? 'Factura'
-                            : 'Boleta'
-                    }}
+                    {{ nombres[comprobante.tipo_documento] }}
                     {{ comprobante.numero }}
                 </DialogTitle>
                 <DialogDescription>

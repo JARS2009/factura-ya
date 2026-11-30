@@ -2,6 +2,7 @@
 import { Link } from '@inertiajs/vue3';
 import {
     ChevronRight,
+    ClipboardList,
     FileDiff,
     FilePlus2,
     Files,
@@ -25,10 +26,10 @@ import { useCurrentUrl } from '@/composables/useCurrentUrl';
 
 const { isCurrentUrl } = useCurrentUrl();
 
-const enFacturacion = computed(
-    () =>
-        isCurrentUrl('/facturacion/comprobantes') ||
-        isCurrentUrl('/facturacion/emitir'),
+const enFacturacion = computed(() =>
+    ['comprobantes', 'emitir', 'notas', 'guias', 'guias/emitidas'].some(
+        (pagina) => isCurrentUrl(`/facturacion/${pagina}`),
+    ),
 );
 
 // Las entradas sin `href` todavía no tienen pantalla.
@@ -47,6 +48,11 @@ const grupos: { titulo: string | null; opciones: Opcion[] }[] = [
                 icono: Files,
                 href: '/facturacion/comprobantes',
             },
+            {
+                texto: 'Guías',
+                icono: ClipboardList,
+                href: '/facturacion/guias/emitidas',
+            },
         ],
     },
     {
@@ -57,8 +63,16 @@ const grupos: { titulo: string | null; opciones: Opcion[] }[] = [
                 icono: FilePlus2,
                 href: '/facturacion/emitir',
             },
-            { texto: 'Guía de remisión', icono: Truck },
-            { texto: 'Nota de crédito o débito', icono: FileDiff },
+            {
+                texto: 'Guía de remisión',
+                icono: Truck,
+                href: '/facturacion/guias',
+            },
+            {
+                texto: 'Nota de crédito o débito',
+                icono: FileDiff,
+                href: '/facturacion/notas',
+            },
         ],
     },
 ];

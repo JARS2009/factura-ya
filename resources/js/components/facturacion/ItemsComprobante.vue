@@ -1,5 +1,13 @@
 <script setup lang="ts">
-import { Loader2, Pencil, Plus, Search, Trash2 } from '@lucide/vue';
+import {
+    Briefcase,
+    Loader2,
+    Package,
+    Pencil,
+    Plus,
+    Search,
+    Trash2,
+} from '@lucide/vue';
 import { computed, onBeforeUnmount, reactive, ref } from 'vue';
 import MenuAcciones from '@/components/shared/MenuAcciones.vue';
 import { Badge } from '@/components/ui/badge';
@@ -16,7 +24,13 @@ import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { SearchSelect } from '@/components/ui/select';
-import { consultarJson, dinero, importeLinea } from '@/lib/facturacion';
+import {
+    consultarJson,
+    dinero,
+    esServicio,
+    importeLinea,
+    unidadesDe,
+} from '@/lib/facturacion';
 import type {
     LineaComprobante,
     ProductoEmision,
@@ -27,34 +41,20 @@ const props = defineProps<{
     icbper: number;
     moneda: string;
     errores: Partial<Record<string, string>>;
+    /** Solo lectura: en las notas que devuelven todo, las líneas no se tocan. */
+    bloqueado?: boolean;
 }>();
 
 const lineas = defineModel<LineaComprobante[]>({ required: true });
 
-const unidades = [
-    'NIU',
-    'ZZ',
-    'KGM',
-    'GRM',
-    'LTR',
-    'MLT',
-    'MTR',
-    'MTK',
-    'MTQ',
-    'BX',
-    'PK',
-    'DZN',
-    'GLL',
-    'BO',
-    'HUR',
-].map((u) => ({ value: u, label: u }));
 const afectaciones = [
     { value: '10', label: 'Gravado' },
     { value: '20', label: 'Exonerado' },
     { value: '30', label: 'Inafecto' },
 ];
 
-let siguienteClave = 0;
+const siguienteClave = () =>
+    Math.max(0, ...lineas.value.map((l) => l.clave)) + 1;
 
 // ── Búsqueda en el catálogo ─────────────────────────────────────────────────
 const busqueda = ref('');
@@ -98,7 +98,7 @@ function agregar(producto: ProductoEmision): void {
         existente.cantidad = Number(existente.cantidad) + 1;
     } else {
         lineas.value.push({
-            clave: ++siguienteClave,
+            clave: siguienteClave(),
             producto_id: producto.id,
             codigo: producto.codigo ?? '',
             descripcion: producto.nombre,
@@ -170,10 +170,27 @@ function lineaVacia(): LineaComprobante {
     };
 }
 
-function abrirLinea(linea?: LineaComprobante): void {
+const borradorEsServicio = computed(() => esServicio(borrador.unidad_medida));
+
+/** Un servicio se distingue por su unidad, y nunca lleva impuesto a las bolsas. */
+function cambiarTipo(servicio: boolean): void {
+    if (servicio === borradorEsServicio.value) {
+        return;
+    }
+
+    borrador.unidad_medida = servicio ? 'ZZ' : 'NIU';
+    borrador.impuesto_bolsa = false;
+}
+
+function abrirLinea(linea?: LineaComprobante, servicio = false): void {
     editando.value = linea?.clave ?? null;
     aviso.value = '';
     Object.assign(borrador, linea ? { ...linea } : lineaVacia());
+
+    if (!linea && servicio) {
+        cambiarTipo(true);
+    }
+
     dialogo.value = true;
 }
 
@@ -194,7 +211,7 @@ function guardarLinea(): void {
     };
 
     if (editando.value === null) {
-        lineas.value.push({ ...linea, clave: ++siguienteClave });
+        lineas.value.push({ ...linea, clave: siguienteClave() });
     } else {
         const indice = lineas.value.findIndex(
             (l) => l.clave === editando.value,
@@ -224,17 +241,17 @@ const erroresDeItems = computed(() =>
 
 <template>
     <div class="flex flex-col gap-2.5">
-        <div class="flex gap-2">
-            <div class="relative flex-1">
+        <div v-if="!bloqueado" class="flex flex-wrap gap-2">
+            <div class="relative min-w-52 flex-1">
                 <Search
                     class="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
                 />
                 <Input
                     v-model="busqueda"
-                    placeholder="Buscar producto por nombre o código..."
+                    placeholder="Buscar producto o servicio..."
                     class="pl-9"
                     autocomplete="off"
-                    aria-label="Buscar producto"
+                    aria-label="Buscar producto o servicio"
                     @input="buscar()"
                     @focus="buscar(true)"
                     @blur="abierto = false"
@@ -271,6 +288,12 @@ const erroresDeItems = computed(() =>
                                 class="mr-1.5 font-mono text-muted-foreground"
                                 >{{ producto.codigo }}</span
                             >{{ producto.nombre }}
+                            <Badge
+                                v-if="esServicio(producto.unidad_medida)"
+                                variant="secondary"
+                                class="ml-1"
+                                >Servicio</Badge
+                            >
                         </span>
                         <span class="shrink-0 font-mono font-semibold">{{
                             dinero(producto.precio_venta)
@@ -278,6 +301,13 @@ const erroresDeItems = computed(() =>
                     </button>
                 </div>
             </div>
+            <Button
+                type="button"
+                variant="outline"
+                @click="abrirLinea(undefined, true)"
+            >
+                <Briefcase class="size-4" /> Servicio
+            </Button>
             <Button type="button" variant="outline" @click="abrirLinea()">
                 <Plus class="size-4" /> Ítem libre
             </Button>
@@ -309,6 +339,7 @@ const erroresDeItems = computed(() =>
                                 type="number"
                                 min="0"
                                 :step="linea.impuesto_bolsa ? 1 : 'any'"
+                                :disabled="bloqueado"
                                 class="h-8 text-right font-mono"
                                 :aria-label="`Cantidad de ${linea.descripcion}`"
                             />
@@ -318,6 +349,11 @@ const erroresDeItems = computed(() =>
                                 {{ linea.descripcion }}
                             </div>
                             <div class="flex flex-wrap gap-1">
+                                <Badge
+                                    v-if="esServicio(linea.unidad_medida)"
+                                    variant="outline"
+                                    >Servicio</Badge
+                                >
                                 <Badge v-if="linea.gratuito" variant="secondary"
                                     >Gratuito</Badge
                                 >
@@ -349,6 +385,7 @@ const erroresDeItems = computed(() =>
                                 type="number"
                                 min="0"
                                 step="0.01"
+                                :disabled="bloqueado"
                                 class="h-8 text-right font-mono"
                                 :aria-label="`Precio de ${linea.descripcion}`"
                             />
@@ -363,7 +400,12 @@ const erroresDeItems = computed(() =>
                             }}
                         </td>
                         <td class="px-2 py-1.5 text-right">
-                            <MenuAcciones :nombre="linea.descripcion">
+                            <span
+                                v-if="bloqueado"
+                                class="text-xs text-muted-foreground"
+                                >—</span
+                            >
+                            <MenuAcciones v-else :nombre="linea.descripcion">
                                 <DropdownMenuItem @select="abrirLinea(linea)">
                                     <Pencil class="size-4" /> Editar
                                 </DropdownMenuItem>
@@ -382,7 +424,7 @@ const erroresDeItems = computed(() =>
                 v-if="!lineas.length"
                 class="px-4 py-8 text-center text-xs text-muted-foreground"
             >
-                Busca un producto o agrega un ítem libre.
+                Busca en el catálogo o agrega un servicio o un ítem libre.
             </p>
         </div>
 
@@ -397,14 +439,40 @@ const erroresDeItems = computed(() =>
                 <!-- Sin <form>: el diálogo vive dentro de la pantalla de emisión. -->
                 <div class="space-y-4" @keydown.enter.prevent="guardarLinea">
                     <DialogHeader>
-                        <DialogTitle>{{
-                            editando === null ? 'Ítem libre' : 'Editar ítem'
-                        }}</DialogTitle>
+                        <DialogTitle>
+                            {{ editando === null ? 'Agregar' : 'Editar' }}
+                            {{ borradorEsServicio ? 'servicio' : 'producto' }}
+                        </DialogTitle>
                         <DialogDescription class="text-xs">
                             El precio incluye IGV si el ítem es gravado. En un
                             ítem gratuito es su valor referencial.
                         </DialogDescription>
                     </DialogHeader>
+
+                    <div class="grid grid-cols-2 gap-1.5">
+                        <Button
+                            type="button"
+                            size="sm"
+                            :variant="
+                                borradorEsServicio ? 'outline' : 'default'
+                            "
+                            :aria-pressed="!borradorEsServicio"
+                            @click="cambiarTipo(false)"
+                        >
+                            <Package class="size-4" /> Producto
+                        </Button>
+                        <Button
+                            type="button"
+                            size="sm"
+                            :variant="
+                                borradorEsServicio ? 'default' : 'outline'
+                            "
+                            :aria-pressed="borradorEsServicio"
+                            @click="cambiarTipo(true)"
+                        >
+                            <Briefcase class="size-4" /> Servicio
+                        </Button>
+                    </div>
 
                     <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
                         <div class="space-y-1.5 sm:col-span-3">
@@ -413,6 +481,11 @@ const erroresDeItems = computed(() =>
                                 id="i_descripcion"
                                 v-model="borrador.descripcion"
                                 maxlength="250"
+                                :placeholder="
+                                    borradorEsServicio
+                                        ? 'Ej. Servicio de mantenimiento de noviembre'
+                                        : undefined
+                                "
                             />
                         </div>
                         <div class="space-y-1.5">
@@ -427,7 +500,7 @@ const erroresDeItems = computed(() =>
                             <Label>Unidad</Label>
                             <SearchSelect
                                 v-model="borrador.unidad_medida"
-                                :options="unidades"
+                                :options="unidadesDe(borradorEsServicio)"
                             />
                         </div>
                         <div class="space-y-1.5">
@@ -479,6 +552,7 @@ const erroresDeItems = computed(() =>
                             Transferencia gratuita
                         </label>
                         <label
+                            v-if="!borradorEsServicio"
                             class="flex cursor-pointer items-center gap-2 text-sm sm:col-span-2"
                         >
                             <input

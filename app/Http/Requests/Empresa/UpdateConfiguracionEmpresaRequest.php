@@ -8,6 +8,7 @@ use App\DTOs\Empresa\UpdateConfiguracionEmpresaDTO;
 use App\Models\Comprobante;
 use App\Models\ConfiguracionEmpresa;
 use App\Models\Empresa;
+use App\Models\GuiaRemision;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
@@ -60,7 +61,7 @@ class UpdateConfiguracionEmpresaRequest extends FormRequest
             $metodoActual = $configuracion->metodo_emision ?? ConfiguracionEmpresa::METODO_CERTIFICADO;
 
             if ($this->metodoResultante() !== $metodoActual && $this->tienePendientes()) {
-                $validator->errors()->add('metodo_emision', 'Hay comprobantes pendientes de envío: resuélvelos desde «Boleta o factura» antes de cambiar de método.');
+                $validator->errors()->add('metodo_emision', 'Hay comprobantes o guías pendientes de envío: resuélvelos antes de cambiar de método.');
             }
 
             if ($this->metodoResultante() === ConfiguracionEmpresa::METODO_PSE) {
@@ -88,7 +89,8 @@ class UpdateConfiguracionEmpresaRequest extends FormRequest
         $empresa = $this->route('empresa');
 
         return $empresa instanceof Empresa
-            && Comprobante::query()->where('empresa_id', $empresa->id)->pendientes()->exists();
+            && (Comprobante::query()->where('empresa_id', $empresa->id)->pendientes()->exists()
+                || GuiaRemision::query()->where('empresa_id', $empresa->id)->where('estado', Comprobante::ESTADO_PENDIENTE)->exists());
     }
 
     private function configuracionActual(): ?ConfiguracionEmpresa

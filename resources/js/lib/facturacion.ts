@@ -123,3 +123,63 @@ export async function consultarJson<T>(url: string): Promise<T> {
 
     return (await respuesta.json()) as T;
 }
+
+/**
+ * POST con el token CSRF vigente: la cookie XSRF-TOKEN se renueva al iniciar sesión,
+ * la etiqueta meta de la página no.
+ */
+export async function enviarJson<T>(
+    url: string,
+    cuerpo: Record<string, unknown> = {},
+): Promise<{ ok: boolean; datos: T | null }> {
+    const cookie = document.cookie
+        .split('; ')
+        .find((c) => c.startsWith('XSRF-TOKEN='));
+    const respuesta = await fetch(url, {
+        method: 'POST',
+        headers: {
+            Accept: 'application/json',
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'XMLHttpRequest',
+            'X-XSRF-TOKEN': decodeURIComponent(cookie?.slice(11) ?? ''),
+        },
+        body: JSON.stringify(cuerpo),
+    });
+
+    return {
+        ok: respuesta.ok,
+        datos: (await respuesta.json().catch(() => null)) as T | null,
+    };
+}
+
+export const estadosGuia = {
+    aceptado: { texto: 'Aceptada', clase: 'text-emerald-600' },
+    pendiente: { texto: 'Pendiente', clase: 'text-amber-600' },
+    rechazado: { texto: 'Rechazada', clase: 'text-destructive' },
+};
+
+/** Unidades del catálogo 03 de SUNAT; espejo de `Producto::UNIDADES_MEDIDA`. */
+export const unidadesMedida = [
+    { value: 'NIU', label: 'Unidad (NIU)' },
+    { value: 'ZZ', label: 'Servicio (ZZ)' },
+    { value: 'KGM', label: 'Kilogramo (KGM)' },
+    { value: 'GRM', label: 'Gramo (GRM)' },
+    { value: 'LTR', label: 'Litro (LTR)' },
+    { value: 'MLT', label: 'Mililitro (MLT)' },
+    { value: 'MTR', label: 'Metro (MTR)' },
+    { value: 'MTK', label: 'Metro cuadrado (MTK)' },
+    { value: 'MTQ', label: 'Metro cúbico (MTQ)' },
+    { value: 'BX', label: 'Caja (BX)' },
+    { value: 'PK', label: 'Paquete (PK)' },
+    { value: 'DZN', label: 'Docena (DZN)' },
+    { value: 'GLL', label: 'Galón (GLL)' },
+    { value: 'BO', label: 'Botella (BO)' },
+    { value: 'HUR', label: 'Hora (HUR)' },
+];
+
+export const esServicio = (unidad: string): boolean =>
+    unidad === 'ZZ' || unidad === 'HUR';
+
+/** Las unidades que corresponden a un producto o a un servicio. */
+export const unidadesDe = (servicio: boolean) =>
+    unidadesMedida.filter((u) => esServicio(u.value) === servicio);

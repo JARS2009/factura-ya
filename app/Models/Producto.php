@@ -30,6 +30,9 @@ class Producto extends Model
     /** Unidades del catálogo 03 de SUNAT que ofrece el formulario. */
     public const UNIDADES_MEDIDA = ['NIU', 'ZZ', 'KGM', 'GRM', 'LTR', 'MLT', 'MTR', 'MTK', 'MTQ', 'BX', 'PK', 'DZN', 'GLL', 'BO', 'HUR'];
 
+    /** Con estas unidades SUNAT entiende que la línea es un servicio: el propio «ZZ» y la hora. */
+    public const UNIDADES_SERVICIO = ['ZZ', 'HUR'];
+
     /** Catálogo 07 de SUNAT: 10 gravado, 20 exonerado, 30 inafecto. */
     public const AFECTACIONES_IGV = ['10', '20', '30'];
 
@@ -47,6 +50,21 @@ class Producto extends Model
         'impuesto_bolsa',
         'codigo_detraccion',
     ];
+
+    public static function esUnidadDeServicio(string $unidad): bool
+    {
+        return in_array($unidad, self::UNIDADES_SERVICIO, true);
+    }
+
+    /** Cómo se lee la unidad en los documentos impresos; el XML lleva siempre el código. */
+    public static function unidadImpresa(string $unidad): string
+    {
+        return match ($unidad) {
+            'ZZ' => 'SERV',
+            'HUR' => 'HORA',
+            default => $unidad,
+        };
+    }
 
     /** @return array<string, string> */
     protected function casts(): array

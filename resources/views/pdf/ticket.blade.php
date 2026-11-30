@@ -40,14 +40,18 @@
     @if($comprobante->cliente_direccion)
         <p>Dirección: {{ $comprobante->cliente_direccion }}</p>
     @endif
-    <p>Forma de pago: {{ $comprobante->forma_pago === 'credito' ? 'Crédito' : 'Contado'.($comprobante->metodoPago ? ' · '.$comprobante->metodoPago->nombre : '') }}</p>
+    <p>Forma de pago: {{ $formaDePago }}</p>
+    @if($modifica)
+        <p>Modifica a: {{ $modifica }}</p>
+        <p>Motivo: {{ $datos['nota']['descripcion'] }}</p>
+    @endif
     <div class="linea"></div>
 
     <table>
         @foreach($datos['detalles'] as $detalle)
             <tr><td colspan="2">{{ $detalle['descripcion'] }}@if($detalle['gratuito']) (GRATUITO)@endif</td></tr>
             <tr>
-                <td>{{ (float) $detalle['cantidad'] }} {{ $detalle['unidad_medida'] }} x {{ number_format($detalle['precio_unitario'], 2) }}@if($detalle['descuento'] > 0) - dscto. {{ number_format($detalle['descuento'], 2) }}@endif</td>
+                <td>{{ (float) $detalle['cantidad'] }} {{ \App\Models\Producto::unidadImpresa($detalle['unidad_medida']) }} x {{ number_format($detalle['precio_unitario'], 2) }}@if($detalle['descuento'] > 0) - dscto. {{ number_format($detalle['descuento'], 2) }}@endif</td>
                 <td class="derecha">{{ number_format($detalle['total'] - $detalle['icbper'], 2) }}</td>
             </tr>
         @endforeach

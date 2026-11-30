@@ -70,6 +70,64 @@ return [
         ],
     ],
 
+    /*
+     | Motivos de las notas (catálogos 09 y 10 de SUNAT). Quedan fuera los de exportación (11)
+     | e IVAP (12), que este sistema no emite.
+     */
+    'notas' => [
+        '07' => [
+            '01' => 'Anulación de la operación',
+            '02' => 'Anulación por error en el RUC',
+            '03' => 'Corrección por error en la descripción',
+            '04' => 'Descuento global',
+            '05' => 'Descuento por ítem',
+            '06' => 'Devolución total',
+            '07' => 'Devolución por ítem',
+            '08' => 'Bonificación',
+            '09' => 'Disminución en el valor',
+            '10' => 'Otros conceptos',
+            '13' => 'Ajuste de montos o fechas de pago',
+        ],
+        '08' => [
+            '01' => 'Intereses por mora',
+            '02' => 'Aumento en el valor',
+            '03' => 'Penalidades u otros conceptos',
+        ],
+    ],
+
+    /* Guías de remisión. */
+    'guias' => [
+        /*
+         | API REST de SUNAT. SUNAT no tiene entorno de pruebas para guías: en beta se usa el
+         | simulador público de Nubefact, el mismo que usa Greenter.
+         */
+        'endpoints' => [
+            'beta' => [
+                'auth' => env('GRE_PRUEBAS_URL', 'https://gre-test.nubefact.com/v1'),
+                'cpe' => env('GRE_PRUEBAS_URL', 'https://gre-test.nubefact.com/v1'),
+            ],
+            'produccion' => [
+                'auth' => 'https://api-seguridad.sunat.gob.pe/v1',
+                'cpe' => 'https://api-cpe.sunat.gob.pe/v1',
+            ],
+        ],
+
+        /* Catálogo 20. Quedan fuera importación (08) y exportación (09), que exigen la DAM. */
+        'motivos' => [
+            '01' => 'Venta',
+            '02' => 'Compra',
+            '03' => 'Venta con entrega a terceros',
+            '04' => 'Traslado entre establecimientos de la misma empresa',
+            '05' => 'Consignación',
+            '06' => 'Devolución',
+            '07' => 'Recojo de bienes transformados',
+            '13' => 'Otros',
+            '14' => 'Venta sujeta a confirmación del comprador',
+            '17' => 'Traslado de bienes para transformación',
+            '18' => 'Traslado emisor itinerante',
+        ],
+    ],
+
     /* Segundos máximos de espera a SUNAT por conexión y respuesta. */
     'timeout_sunat' => 25,
 

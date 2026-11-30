@@ -2,7 +2,7 @@
 import { usePage } from '@inertiajs/vue3';
 import { ChevronDown } from '@lucide/vue';
 import { computed } from 'vue';
-import MarcaFacturaYa from '@/components/shared/MarcaFacturaYa.vue';
+import MarcaFactuNext from '@/components/shared/MarcaFactuNext.vue';
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -22,7 +22,9 @@ const negocio = computed(() => page.props.currentTenant?.name);
             class="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6"
         >
             <div class="flex min-w-0 items-center gap-3">
-                <MarcaFacturaYa class="shrink-0" />
+                <MarcaFactuNext
+                    class="shrink-0 text-[2rem] sm:text-[2.25rem]"
+                />
                 <span
                     v-if="negocio"
                     class="hidden truncate border-l pl-3 text-sm text-muted-foreground sm:block"
@@ -33,7 +35,7 @@ const negocio = computed(() => page.props.currentTenant?.name);
 
             <DropdownMenu v-if="usuario">
                 <DropdownMenuTrigger
-                    class="flex max-w-60 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 transition-colors outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                    class="flex max-w-60 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 transition-colors outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 max-sm:[&>div]:hidden"
                     :aria-label="`Cuenta de ${usuario.name}`"
                 >
                     <UserInfo :user="usuario" />

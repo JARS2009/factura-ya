@@ -72,15 +72,15 @@ class FacturaloClient
         throw new FacturaloException($this->mensajeError($json, $response->status()), $response->status(), $json);
     }
 
-    /** XML o CDR de un documento. Devuelve null si todavía no está disponible. */
-    public function descargar(string $documentoId, string $extension, #[\SensitiveParameter] string $token): ?string
+    /** XML o CDR de un documento o una guía. Devuelve null si todavía no está disponible. */
+    public function descargar(string $documentoId, string $extension, #[\SensitiveParameter] string $token, string $recurso = 'documentos'): ?string
     {
         try {
             // La URL se arma aquí: el token solo viaja al host configurado de la API.
             $response = Http::withHeaders(['Authorization' => $token])
                 ->connectTimeout(10)
                 ->timeout(self::TIMEOUT_DEFAULT)
-                ->get($this->baseUrl().'/documentos/'.rawurlencode($documentoId).'.'.$extension);
+                ->get($this->baseUrl()."/{$recurso}/".rawurlencode($documentoId).'.'.$extension);
         } catch (ConnectionException) {
             return null;
         }

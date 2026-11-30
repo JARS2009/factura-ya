@@ -2,10 +2,13 @@
 
 namespace Tests\Feature\Tenant;
 
+use App\Models\Empresa;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Storage;
+use Inertia\Testing\AssertableInertia as Assert;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TenantTestCase;
 
@@ -104,5 +107,30 @@ class AuthenticationTest extends TenantTestCase
         ])->assertNotFound();
 
         $this->assertSame(0, User::count());
+    }
+
+    public function test_a_guest_sees_the_logo_of_the_first_company_on_the_login_screen(): void
+    {
+        Storage::fake('public');
+        Storage::disk('public')->put('empresas/logos/primera.png', 'imagen');
+        Empresa::factory()->create(['nombre' => 'Primera', 'logo' => 'empresas/logos/primera.png']);
+        Empresa::factory()->create(['nombre' => 'Segunda', 'logo' => 'empresas/logos/segunda.png']);
+        $logoUrl = '/tenant-media/empresas/logos/primera.png/file';
+
+        $response = $this->get('/login');
+
+        $response->assertInertia(fn (Assert $page) => $page
+            ->where('empresaAcceso', ['nombre' => 'Primera', 'logo_url' => $logoUrl]));
+        $this->get($logoUrl)->assertOk();
+    }
+
+    public function test_the_login_screen_has_no_company_logo_when_the_first_company_has_none(): void
+    {
+        Empresa::factory()->create(['logo' => null]);
+        Empresa::factory()->create(['logo' => 'empresas/logos/segunda.png']);
+
+        $response = $this->get('/login');
+
+        $response->assertInertia(fn (Assert $page) => $page->where('empresaAcceso', null));
     }
 }

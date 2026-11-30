@@ -5,8 +5,14 @@ declare(strict_types=1);
 namespace App\Services\Facturacion;
 
 use App\Models\ConfiguracionEmpresa;
+use Greenter\Api;
+use Greenter\Api\ApiFactory;
+use Greenter\Api\InMemoryStore;
 use Greenter\Model\Response\BaseResult;
-use Greenter\Model\Sale\Invoice;
+use Greenter\Model\Response\StatusResult;
+use Greenter\Sunat\GRE\Api\AuthApi;
+use Greenter\Sunat\GRE\ApiException;
+use Greenter\Sunat\GRE\Configuration;
 use Greenter\Ws\Services\BillSender;
 use Greenter\Ws\Services\ConsultCdrService;
 use Greenter\Ws\Services\ExtService;
@@ -14,6 +20,7 @@ use Greenter\Ws\Services\SoapClient;
 use Greenter\Ws\Services\SummarySender;
 use Greenter\Ws\Services\SunatEndpoints;
 use Greenter\Ws\Services\WsdlProvider;
+use GuzzleHttp\Client;
 use SensitiveParameter;
 
 /** Única clase que habla por SOAP con SUNAT. Las pruebas la sustituyen. */
@@ -42,12 +49,14 @@ class SunatTransporte
         string $usuario,
         #[SensitiveParameter] string $clave,
         string $ruc,
-        Invoice $comprobante,
+        string $tipoDocumento,
+        string $serie,
+        int $correlativo,
     ): ?BaseResult {
         $servicio = new ConsultCdrService;
         $servicio->setClient($this->cliente(WsdlProvider::getConsultPath(), SunatEndpoints::FE_CONSULTA_CDR, $usuario, $clave));
 
-        return $servicio->getStatusCdr($ruc, $comprobante->getTipoDoc(), $comprobante->getSerie(), (int) $comprobante->getCorrelativo());
+        return $servicio->getStatusCdr($ruc, $tipoDocumento, $serie, $correlativo);
     }
 
     /** Envía el XML firmado de una comunicación de baja o resumen (sendSummary). */
@@ -79,6 +88,46 @@ class SunatTransporte
         $servicio->setClient($this->cliente(WsdlProvider::getBillPath(), $endpoint, $usuario, $clave));
 
         return $servicio->getStatus($ticket);
+    }
+
+    /**
+     * Envía el XML firmado de una guía de remisión a la API REST de SUNAT.
+     *
+     * @param  array{ruc: string, usuario: string, clave: string, client_id: string, client_secret: string}  $credenciales
+     *
+     * @throws ApiException
+     */
+    public function enviarGuia(string $entorno, #[SensitiveParameter] array $credenciales, string $nombreArchivo, string $xmlFirmado): ?BaseResult
+    {
+        return $this->apiGuias($entorno, $credenciales)->sendXml($nombreArchivo, $xmlFirmado);
+    }
+
+    /**
+     * @param  array{ruc: string, usuario: string, clave: string, client_id: string, client_secret: string}  $credenciales
+     *
+     * @throws ApiException
+     */
+    public function consultarGuia(string $entorno, #[SensitiveParameter] array $credenciales, string $ticket): StatusResult
+    {
+        return $this->apiGuias($entorno, $credenciales)->getStatus($ticket);
+    }
+
+    /** @param array{ruc: string, usuario: string, clave: string, client_id: string, client_secret: string} $credenciales */
+    private function apiGuias(string $entorno, #[SensitiveParameter] array $credenciales): Api
+    {
+        $endpoints = (array) config("facturacion.guias.endpoints.{$entorno}");
+        // El cliente de Greenter no pone límite de espera.
+        $http = new Client(['connect_timeout' => 10, 'timeout' => (int) config('facturacion.timeout_sunat')]);
+        $fabrica = new ApiFactory(
+            new AuthApi($http, (new Configuration)->setHost($endpoints['auth'])),
+            $http,
+            new InMemoryStore,
+            $endpoints['cpe'],
+        );
+
+        return (new Api($endpoints, $fabrica))
+            ->setApiCredentials($credenciales['client_id'], $credenciales['client_secret'])
+            ->setClaveSOL($credenciales['ruc'], $credenciales['usuario'], $credenciales['clave']);
     }
 
     private function cliente(string $wsdl, string $endpoint, string $usuario, #[SensitiveParameter] string $clave): SoapClient

@@ -137,6 +137,29 @@ class EmisionCertificadoTest extends TenantTestCase
         $this->assertSame('02', $this->valor($xml, "//*[local-name()='InvoiceLine'][4]//*[local-name()='PriceTypeCode']"));
     }
 
+    public function test_a_service_receipt_declares_the_service_unit(): void
+    {
+        $this->sunatResponde($this->aceptado());
+
+        $this->post(self::URL, $this->boleta(['items' => [
+            $this->item(['descripcion' => 'Mantenimiento mensual', 'unidad_medida' => 'ZZ']),
+        ]]))->assertSessionHasNoErrors();
+
+        $this->assertSame('ZZ', $this->valor($this->xml(), "//*[local-name()='InvoiceLine']/*[local-name()='InvoicedQuantity']/@unitCode"));
+        $this->assertStringStartsWith('%PDF', (string) $this->get('/facturacion/comprobantes/'.Comprobante::query()->sole()->id.'/pdf')->assertOk()->getContent());
+    }
+
+    public function test_a_service_cannot_carry_the_plastic_bag_tax(): void
+    {
+        $this->mock(SunatTransporte::class)->shouldNotReceive('enviar');
+
+        $this->post(self::URL, $this->boleta(['items' => [
+            $this->item(['unidad_medida' => 'ZZ', 'impuesto_bolsa' => true]),
+        ]]))->assertSessionHasErrors('items.0.impuesto_bolsa');
+
+        $this->assertSame(0, Comprobante::query()->count());
+    }
+
     public function test_a_fully_free_operation_is_declared_as_such(): void
     {
         $this->sunatResponde($this->aceptado());

@@ -11,6 +11,10 @@ use App\Http\Controllers\Facturacion\EmisionCertificadoController;
 use App\Http\Controllers\Facturacion\EmisionController;
 use App\Http\Controllers\Facturacion\EmisionPseController;
 use App\Http\Controllers\Facturacion\FacturaloWebhookController;
+use App\Http\Controllers\Facturacion\GuiaCertificadoController;
+use App\Http\Controllers\Facturacion\GuiaController;
+use App\Http\Controllers\Facturacion\GuiaPseController;
+use App\Http\Controllers\Facturacion\NotaController;
 use App\Http\Controllers\MetodoPago\MetodoPagoController;
 use App\Http\Controllers\Producto\ProductoController;
 use App\Http\Controllers\Serie\SerieController;
@@ -110,9 +114,32 @@ Route::middleware([
                 Route::get('clientes', [BusquedaEmisionController::class, 'clientes'])->name('clientes');
                 Route::get('productos', [BusquedaEmisionController::class, 'productos'])->name('productos');
 
+                Route::get('notas', [NotaController::class, 'index'])->name('notas');
+                Route::get('notas/buscar', [NotaController::class, 'buscar'])->name('notas.buscar');
+                Route::get('notas/referencia/{comprobante}', [NotaController::class, 'referencia'])
+                    ->middleware('sucursal.owns')->name('notas.referencia');
+
+                Route::get('guias', [GuiaController::class, 'index'])->name('guias');
+                Route::get('guias/emitidas', [GuiaController::class, 'emitidas'])->name('guias.emitidas');
+                Route::get('guias/referencia/{comprobante}', [GuiaController::class, 'referencia'])
+                    ->middleware('sucursal.owns')->name('guias.referencia');
+                Route::middleware('sucursal.owns')->prefix('guias/{guia}')->name('guias.')->group(function (): void {
+                    Route::get('pdf', [GuiaController::class, 'pdf'])->name('pdf');
+                    Route::get('xml', [GuiaController::class, 'xml'])->name('xml');
+                    Route::get('cdr', [GuiaController::class, 'cdr'])->name('cdr');
+                });
+
+                foreach (['certificado' => GuiaCertificadoController::class, 'pse' => GuiaPseController::class] as $metodo => $controller) {
+                    Route::post("{$metodo}/guias", [$controller, 'store'])->name("{$metodo}.guias");
+                    Route::post("{$metodo}/guias/{guia}/reintentar", [$controller, 'reintentar'])
+                        ->middleware(['sucursal.owns', 'throttle:20,1'])
+                        ->name("{$metodo}.guias.reintentar");
+                }
+
                 // Un camino por método de emisión; cada petición exige que sea el de la empresa.
                 foreach (['certificado' => EmisionCertificadoController::class, 'pse' => EmisionPseController::class] as $metodo => $controller) {
                     Route::post("{$metodo}/comprobantes", [$controller, 'store'])->name("{$metodo}.store");
+                    Route::post("{$metodo}/notas", [$controller, 'storeNota'])->name("{$metodo}.notas");
                     Route::post("{$metodo}/comprobantes/{comprobante}/reintentar", [$controller, 'reintentar'])
                         ->middleware(['sucursal.owns', 'throttle:20,1'])
                         ->name("{$metodo}.reintentar");

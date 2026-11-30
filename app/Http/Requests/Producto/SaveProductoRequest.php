@@ -28,7 +28,7 @@ class SaveProductoRequest extends FormRequest
             'unidad_medida' => ['required', Rule::in(Producto::UNIDADES_MEDIDA)],
             'tipo_afectacion_igv' => ['required', Rule::in(Producto::AFECTACIONES_IGV)],
             'precio_venta' => ['required', 'numeric', 'decimal:0,2', 'min:0', 'max:9999999999'],
-            'impuesto_bolsa' => ['boolean'],
+            'impuesto_bolsa' => ['sometimes', 'boolean', Rule::when(Producto::esUnidadDeServicio((string) $this->input('unidad_medida')), ['declined'])],
             'codigo_detraccion' => ['nullable', Rule::in(array_map('strval', array_keys((array) config('facturacion.detraccion.bienes'))))],
             'is_active' => ['boolean'],
         ];
@@ -37,7 +37,10 @@ class SaveProductoRequest extends FormRequest
     /** @return array<string, string> */
     public function messages(): array
     {
-        return ['codigo.unique' => 'Ya existe un producto con este código.'];
+        return [
+            'codigo.unique' => 'Ya existe un producto con este código.',
+            'impuesto_bolsa.declined' => 'Un servicio no lleva impuesto a las bolsas.',
+        ];
     }
 
     public function toDTO(): ProductoDTO

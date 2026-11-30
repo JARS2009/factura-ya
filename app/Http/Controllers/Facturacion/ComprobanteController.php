@@ -10,12 +10,12 @@ use App\Models\ConfiguracionEmpresa;
 use App\Models\VoidedDetail;
 use App\Models\VoidedDocument;
 use App\Services\Facturacion\ComprobantePdfService;
+use App\Services\Facturacion\NotaService;
 use App\Services\Facturacion\Pse\FacturaloEmisionService;
 use App\Services\Facturacion\VoidedService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
 use Inertia\Response as InertiaResponse;
@@ -29,20 +29,27 @@ class ComprobanteController extends Controller
         private readonly ComprobantePdfService $pdf,
         private readonly FacturaloEmisionService $pse,
         private readonly VoidedService $voided,
+        private readonly NotaService $notas,
     ) {}
 
     public function index(Request $request): InertiaResponse
     {
         $sucursalId = (int) session('sucursal_activa_id');
         $empresaId = (int) session('empresa_activa_id');
-        $likeOp = DB::connection()->getDriverName() === 'pgsql' ? 'ilike' : 'like';
+        // Una fecha mal escrita en la URL se ignora: la base no debe recibirla.
+        $fecha = static function (string $campo) use ($request): string {
+            if (! $request->has($campo)) {
+                return today()->toDateString();
+            }
 
-        $fechaDesde = $request->has('fecha_desde') ? (string) $request->input('fecha_desde', '') : today()->toDateString();
-        $fechaHasta = $request->has('fecha_hasta') ? (string) $request->input('fecha_hasta', '') : today()->toDateString();
+            $valor = (string) $request->input($campo, '');
 
-        $baseQuery = Comprobante::query()
-            ->where('sucursal_id', $sucursalId)
-            ->whereIn('tipo_documento', [Comprobante::TIPO_BOLETA, Comprobante::TIPO_FACTURA]);
+            return preg_match('/^\d{4}-\d{2}-\d{2}$/', $valor) ? $valor : '';
+        };
+        $fechaDesde = $fecha('fecha_desde');
+        $fechaHasta = $fecha('fecha_hasta');
+
+        $baseQuery = Comprobante::query()->where('sucursal_id', $sucursalId);
 
         if ($fechaDesde !== '') {
             $baseQuery->whereDate('fecha_emision', '>=', $fechaDesde);
@@ -59,18 +66,19 @@ class ComprobanteController extends Controller
             'anulados' => (clone $baseQuery)->where('estado', Comprobante::ESTADO_ANULADO)->count(),
             'boletas' => (clone $baseQuery)->where('tipo_documento', Comprobante::TIPO_BOLETA)->count(),
             'facturas' => (clone $baseQuery)->where('tipo_documento', Comprobante::TIPO_FACTURA)->count(),
+            'notas' => (clone $baseQuery)->whereIn('tipo_documento', [Comprobante::TIPO_NOTA_CREDITO, Comprobante::TIPO_NOTA_DEBITO])->count(),
         ];
 
         $query = (clone $baseQuery)
-            ->with(['metodoPago:id,nombre', 'user:id,name', 'voidedDetails.voidedDocument']);
+            ->with(['metodoPago:id,nombre', 'user:id,name', 'voidedDetails.voidedDocument', 'comprobanteAfectado', 'notas']);
 
         if ($request->filled('search')) {
             $search = trim((string) $request->input('search'));
-            $query->where(function ($q) use ($search, $likeOp): void {
-                $q->where('serie', $likeOp, "%{$search}%")
-                    ->orWhere('nombre_archivo', $likeOp, "%{$search}%")
-                    ->orWhere('cliente_nombre', $likeOp, "%{$search}%")
-                    ->orWhere('cliente_numero_documento', $likeOp, "%{$search}%");
+            $query->where(function ($q) use ($search): void {
+                $q->whereLike('serie', "%{$search}%")
+                    ->orWhereLike('nombre_archivo', "%{$search}%")
+                    ->orWhereLike('cliente_nombre', "%{$search}%")
+                    ->orWhereLike('cliente_numero_documento', "%{$search}%");
 
                 if (preg_match('/^([A-Za-z0-9]{4})-(\d+)$/', $search, $m)) {
                     $q->orWhere(fn ($sub) => $sub
@@ -82,7 +90,7 @@ class ComprobanteController extends Controller
 
         if ($request->filled('tipo')) {
             $tipo = (string) $request->input('tipo');
-            if (in_array($tipo, [Comprobante::TIPO_BOLETA, Comprobante::TIPO_FACTURA], true)) {
+            if (array_key_exists($tipo, Comprobante::NOMBRES)) {
                 $query->where('tipo_documento', $tipo);
             }
         }
@@ -154,7 +162,7 @@ class ComprobanteController extends Controller
             ], 422);
         }
 
-        if (! ($resultado['success'] ?? false)) {
+        if (! $resultado['success']) {
             return response()->json([
                 'success' => false,
                 'error' => $resultado['error'] ?? 'No se pudo anular el comprobante.',
@@ -171,7 +179,13 @@ class ComprobanteController extends Controller
 
     public function consultarBaja(VoidedDocument $voidedDocument): JsonResponse
     {
-        abort_unless((int) $voidedDocument->empresa_id === (int) session('empresa_activa_id'), 403);
+        abort_unless(
+            (int) $voidedDocument->empresa_id === (int) session('empresa_activa_id')
+                && $voidedDocument->details()
+                    ->whereHas('comprobante', fn ($q) => $q->where('sucursal_id', session('sucursal_activa_id')))
+                    ->exists(),
+            403,
+        );
 
         try {
             $resultado = $this->voided->consultarTicket($voidedDocument);
@@ -182,7 +196,7 @@ class ComprobanteController extends Controller
             ], 422);
         }
 
-        return response()->json($resultado, ($resultado['success'] ?? false) ? 200 : 422);
+        return response()->json($resultado, $resultado['success'] ? 200 : 422);
     }
 
     public function pdf(Request $request, Comprobante $comprobante): Response
@@ -217,7 +231,10 @@ class ComprobanteController extends Controller
         return [
             'id' => $c->id,
             'tipo_documento' => $c->tipo_documento,
-            'tipo_label' => $c->esFactura() ? 'FACTURA' : 'BOLETA',
+            'tipo_label' => $c->nombreTipo(),
+            'modifica' => $c->comprobanteAfectado?->numero,
+            'impedimento_anulacion' => $this->voided->impedimento($c),
+            'admite_notas' => $this->notas->impedimento($c) === null,
             'serie' => $c->serie,
             'correlativo' => $c->correlativo,
             'numero' => $c->numero,

@@ -10,7 +10,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 
 /**
- * Comunicación de baja (RA) o anulación vía PSE enviada a SUNAT.
+ * Anulación enviada a SUNAT: comunicación de baja (RA), resumen diario (RC) o por PSE.
  *
  * @property int $id
  * @property int $empresa_id
@@ -70,24 +70,23 @@ class VoidedDocument extends Model
         return $this->hasMany(VoidedDetail::class);
     }
 
-    /** @return array{identifier: string, correlativo: string} */
-    public static function generarIdentifier(int $empresaId, string $entorno, string $fecha): array
+    /**
+     * Siguiente identificador del día: RA para comunicaciones de baja, RC para resúmenes.
+     *
+     * @return array{identifier: string, correlativo: string}
+     */
+    public static function generarIdentifier(int $empresaId, string $entorno, string $fecha, string $prefijo = 'RA'): array
     {
-        $fechaCompacta = str_replace('-', '', $fecha);
+        $base = $prefijo.'-'.str_replace('-', '', $fecha).'-';
 
         $ultimo = static::query()
             ->where('empresa_id', $empresaId)
             ->where('entorno', $entorno)
-            ->whereDate('reference_date', $fecha)
+            ->whereLike('identifier', "{$base}%")
             ->max('correlativo');
 
-        $correlativo = $ultimo
-            ? str_pad((string) ((int) $ultimo + 1), 3, '0', STR_PAD_LEFT)
-            : '001';
+        $correlativo = str_pad((string) ((int) $ultimo + 1), 3, '0', STR_PAD_LEFT);
 
-        return [
-            'identifier' => "RA-{$fechaCompacta}-{$correlativo}",
-            'correlativo' => $correlativo,
-        ];
+        return ['identifier' => $base.$correlativo, 'correlativo' => $correlativo];
     }
 }

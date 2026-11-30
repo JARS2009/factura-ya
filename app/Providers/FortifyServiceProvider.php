@@ -4,6 +4,7 @@ namespace App\Providers;
 
 use App\Actions\Fortify\CreateNewUser;
 use App\Actions\Fortify\ResetUserPassword;
+use App\Models\Empresa;
 use App\Models\User;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
@@ -112,6 +113,7 @@ class FortifyServiceProvider extends ServiceProvider
         Fortify::loginView(fn (Request $request) => Inertia::render('auth/Login', [
             'canResetPassword' => Features::enabled(Features::resetPasswords()),
             'status' => $request->session()->get('status'),
+            'empresaAcceso' => $this->empresaAcceso(),
         ]));
 
         Fortify::resetPasswordView(fn (Request $request) => Inertia::render('auth/ResetPassword', [
@@ -131,6 +133,27 @@ class FortifyServiceProvider extends ServiceProvider
         Fortify::twoFactorChallengeView(fn () => Inertia::render('auth/TwoFactorChallenge'));
 
         Fortify::confirmPasswordView(fn () => Inertia::render('auth/ConfirmPassword'));
+    }
+
+    /**
+     * Logo de la primera empresa del cliente, para mostrarlo en el inicio de sesión.
+     *
+     * @return array{nombre: string, logo_url: string}|null
+     */
+    private function empresaAcceso(): ?array
+    {
+        if (! tenancy()->initialized) {
+            return null;
+        }
+
+        $empresa = Empresa::query()
+            ->where('is_active', true)
+            ->oldest('id')
+            ->first(['id', 'nombre', 'logo']);
+
+        return $empresa?->logo_url
+            ? ['nombre' => $empresa->nombre, 'logo_url' => $empresa->logo_url]
+            : null;
     }
 
     /**

@@ -188,8 +188,16 @@
                 <td><strong>DIRECCIÓN:</strong></td>
                 <td style="text-transform: uppercase;">{{ $comprobante->cliente_direccion ?: '-' }}</td>
                 <td><strong>FORMA PAGO:</strong></td>
-                <td>{{ $comprobante->forma_pago === 'credito' ? 'Crédito' : 'Contado'.($comprobante->metodoPago ? ' · '.$comprobante->metodoPago->nombre : '') }}</td>
+                <td>{{ $formaDePago }}</td>
             </tr>
+            @if($modifica)
+                <tr>
+                    <td><strong>MODIFICA A:</strong></td>
+                    <td>{{ $modifica }}</td>
+                    <td><strong>MOTIVO:</strong></td>
+                    <td>{{ $datos['nota']['codigo_motivo'] }} · {{ $datos['nota']['descripcion'] }}</td>
+                </tr>
+            @endif
             @if(!empty($datos['orden_compra']))
                 <tr>
                     <td><strong>O. COMPRA:</strong></td>
@@ -214,7 +222,7 @@
             @foreach($datos['detalles'] as $detalle)
                 <tr>
                     <td class="centro">{{ (float) $detalle['cantidad'] }}</td>
-                    <td class="centro">{{ $detalle['unidad_medida'] }}</td>
+                    <td class="centro">{{ \App\Models\Producto::unidadImpresa($detalle['unidad_medida']) }}</td>
                     <td style="text-transform: uppercase;">
                         {{ $detalle['descripcion'] }}
                         @if($detalle['gratuito'])

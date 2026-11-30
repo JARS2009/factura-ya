@@ -125,8 +125,12 @@ abstract class EmitirComprobanteRequest extends FormRequest
                 $descuento = (float) ($item['descuento'] ?? 0);
                 $gratuito = filter_var($item['gratuito'] ?? false, FILTER_VALIDATE_BOOLEAN);
 
-                if (filter_var($item['impuesto_bolsa'] ?? false, FILTER_VALIDATE_BOOLEAN) && floor($cantidad) !== $cantidad) {
-                    $validator->errors()->add("items.{$indice}.cantidad", 'Las bolsas se cuentan por unidades enteras.');
+                if (filter_var($item['impuesto_bolsa'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
+                    if (Producto::esUnidadDeServicio((string) $item['unidad_medida'])) {
+                        $validator->errors()->add("items.{$indice}.impuesto_bolsa", 'Un servicio no lleva impuesto a las bolsas.');
+                    } elseif (floor($cantidad) !== $cantidad) {
+                        $validator->errors()->add("items.{$indice}.cantidad", 'Las bolsas se cuentan por unidades enteras.');
+                    }
                 }
 
                 if ($gratuito && $descuento > 0) {

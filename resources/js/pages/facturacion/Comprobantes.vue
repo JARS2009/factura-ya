@@ -6,6 +6,7 @@ import {
     CheckCircle2,
     ChevronDown,
     Clock,
+    FileMinus2,
     FilePlus2,
     FileText,
     FileX,
@@ -39,6 +40,7 @@ import {
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
+import { enviarJson } from '@/lib/facturacion';
 
 defineOptions({
     layout: {
@@ -84,6 +86,9 @@ interface ComprobanteItem {
     tiene_cdr: boolean;
     usuario: string | null;
     baja: BajaInfo | null;
+    modifica: string | null;
+    impedimento_anulacion: string | null;
+    admite_notas: boolean;
 }
 
 interface PaginatedComprobantes {
@@ -210,7 +215,9 @@ watch([filtroTipo, filtroEstado, filtroFechaDesde, filtroFechaHasta], () => {
     aplicarFiltros();
 });
 
-function aplicarPreset(preset: 'hoy' | 'ayer' | '7dias' | 'mes' | 'todos'): void {
+function aplicarPreset(
+    preset: 'hoy' | 'ayer' | '7dias' | 'mes' | 'todos',
+): void {
     if (preset === 'hoy') {
         filtroFechaDesde.value = getToday();
         filtroFechaHasta.value = getToday();
@@ -229,18 +236,32 @@ function aplicarPreset(preset: 'hoy' | 'ayer' | '7dias' | 'mes' | 'todos'): void
     }
 }
 
-function presetActivo(preset: 'hoy' | 'ayer' | '7dias' | 'mes' | 'todos'): boolean {
+function presetActivo(
+    preset: 'hoy' | 'ayer' | '7dias' | 'mes' | 'todos',
+): boolean {
     if (preset === 'hoy') {
-        return filtroFechaDesde.value === getToday() && filtroFechaHasta.value === getToday();
+        return (
+            filtroFechaDesde.value === getToday() &&
+            filtroFechaHasta.value === getToday()
+        );
     }
     if (preset === 'ayer') {
-        return filtroFechaDesde.value === getYesterday() && filtroFechaHasta.value === getYesterday();
+        return (
+            filtroFechaDesde.value === getYesterday() &&
+            filtroFechaHasta.value === getYesterday()
+        );
     }
     if (preset === '7dias') {
-        return filtroFechaDesde.value === getNDaysAgo(6) && filtroFechaHasta.value === getToday();
+        return (
+            filtroFechaDesde.value === getNDaysAgo(6) &&
+            filtroFechaHasta.value === getToday()
+        );
     }
     if (preset === 'mes') {
-        return filtroFechaDesde.value === getFirstDayOfMonth() && filtroFechaHasta.value === getToday();
+        return (
+            filtroFechaDesde.value === getFirstDayOfMonth() &&
+            filtroFechaHasta.value === getToday()
+        );
     }
 
     return filtroFechaDesde.value === '' && filtroFechaHasta.value === '';
@@ -291,19 +312,9 @@ function getEstadoBadge(c: ComprobanteItem) {
     };
 }
 
+/** El servidor decide: estado, plazo de 7 días, notas vigentes y bajas en curso. */
 function puedeAnular(c: ComprobanteItem): boolean {
-    if (c.estado !== 'aceptado') {
-        return false;
-    }
-
-    if (
-        c.baja &&
-        (c.baja.status === 'pending' || c.baja.status === 'processing')
-    ) {
-        return false;
-    }
-
-    return true;
+    return c.impedimento_anulacion === null;
 }
 
 // ── Acciones ───────────────────────────────────────────────────────────────
@@ -360,27 +371,21 @@ async function consultarBaja(voidedId: number): Promise<void> {
     consultandoBajaId.value = voidedId;
 
     try {
-        const csrfToken =
-            (
-                document.querySelector(
-                    'meta[name="csrf-token"]',
-                ) as HTMLMetaElement | null
-            )?.content || '';
+        const { ok, datos: data } = await enviarJson<{
+            success?: boolean;
+            status?: string;
+            message?: string;
+            error?: string;
+        }>(`/facturacion/bajas/${voidedId}/consultar`);
 
-        const res = await fetch(`/facturacion/bajas/${voidedId}/consultar`, {
-            method: 'POST',
-            headers: {
-                Accept: 'application/json',
-                'X-CSRF-TOKEN': csrfToken,
-                'X-Requested-With': 'XMLHttpRequest',
-            },
-        });
-        const data = await res.json().catch(() => null);
-
-        if (!res.ok || data?.success === false) {
-            toast.error(data?.error || 'SUNAT rechazó la comunicación de baja.');
+        if (!ok || data?.success === false) {
+            toast.error(
+                data?.error || 'SUNAT rechazó la comunicación de baja.',
+            );
         } else if (data?.status === 'accepted') {
-            toast.success(data?.message || 'Comprobante anulado correctamente.');
+            toast.success(
+                data?.message || 'Comprobante anulado correctamente.',
+            );
         } else {
             toast.info(data?.message || 'La baja aún está en proceso.');
         }
@@ -409,8 +414,8 @@ async function consultarBaja(voidedId: number): Promise<void> {
                     Comprobantes Electrónicos
                 </h1>
                 <p class="text-xs text-muted-foreground">
-                    Consulta boletas y facturas emitidas, descarga PDF / XML /
-                    CDR y gestiona anulaciones ante SUNAT.
+                    Consulta boletas, facturas y notas, descarga PDF / XML /
+                    CDR, emite notas y gestiona anulaciones ante SUNAT.
                 </p>
             </div>
 
@@ -419,7 +424,13 @@ async function consultarBaja(voidedId: number): Promise<void> {
                     class="inline-flex items-center rounded-xs border border-border bg-muted/40 p-0.5"
                 >
                     <button
-                        v-for="preset in (['hoy', 'ayer', '7dias', 'mes', 'todos'] as const)"
+                        v-for="preset in [
+                            'hoy',
+                            'ayer',
+                            '7dias',
+                            'mes',
+                            'todos',
+                        ] as const"
                         :key="preset"
                         type="button"
                         class="cursor-pointer rounded-xs px-2.5 py-1 text-xs font-semibold transition-colors"
@@ -467,7 +478,9 @@ async function consultarBaja(voidedId: number): Promise<void> {
                 >
                     Total
                 </div>
-                <div class="mt-0.5 font-mono text-xl font-black text-foreground">
+                <div
+                    class="mt-0.5 font-mono text-xl font-black text-foreground"
+                >
                     {{ resumen.total }}
                 </div>
             </div>
@@ -535,7 +548,9 @@ async function consultarBaja(voidedId: number): Promise<void> {
                     {{ resumen.anulados }}
                 </div>
             </div>
-            <div class="rounded-xs border border-sky-500/20 bg-sky-500/5 p-3 shadow-xs">
+            <div
+                class="rounded-xs border border-sky-500/20 bg-sky-500/5 p-3 shadow-xs"
+            >
                 <div class="flex items-center gap-1">
                     <Receipt class="size-3 text-sky-600" />
                     <span
@@ -549,7 +564,9 @@ async function consultarBaja(voidedId: number): Promise<void> {
                     {{ resumen.boletas }}
                 </div>
             </div>
-            <div class="rounded-xs border border-purple-500/20 bg-purple-500/5 p-3 shadow-xs">
+            <div
+                class="rounded-xs border border-purple-500/20 bg-purple-500/5 p-3 shadow-xs"
+            >
                 <div class="flex items-center gap-1">
                     <FileText class="size-3 text-purple-600" />
                     <span
@@ -617,7 +634,7 @@ async function consultarBaja(voidedId: number): Promise<void> {
 
         <!-- ── FILTROS ──────────────────────────────────────────────────── -->
         <div class="flex flex-wrap items-center gap-2.5">
-            <div class="relative min-w-[220px] flex-1 max-w-sm">
+            <div class="relative max-w-sm min-w-[220px] flex-1">
                 <Search
                     class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
                 />
@@ -644,6 +661,8 @@ async function consultarBaja(voidedId: number): Promise<void> {
                 <option value="">Todos los tipos</option>
                 <option value="03">Boleta</option>
                 <option value="01">Factura</option>
+                <option value="07">Nota de crédito</option>
+                <option value="08">Nota de débito</option>
             </select>
 
             <select
@@ -770,6 +789,12 @@ async function consultarBaja(voidedId: number): Promise<void> {
                                 <Receipt v-else class="size-3" />
                                 {{ c.tipo_label }}
                             </Badge>
+                            <span
+                                v-if="c.modifica"
+                                class="mt-0.5 block font-mono text-[10px] text-muted-foreground"
+                            >
+                                de {{ c.modifica }}
+                            </span>
                         </td>
                         <td class="px-3 py-2.5">
                             <div class="flex flex-col">
@@ -955,6 +980,28 @@ async function consultarBaja(voidedId: number): Promise<void> {
                                         <span>Consultar baja</span>
                                     </DropdownMenuItem>
 
+                                    <template v-if="c.admite_notas">
+                                        <DropdownMenuSeparator />
+                                        <DropdownMenuItem as-child>
+                                            <Link
+                                                :href="`/facturacion/notas?comprobante=${c.id}&tipo=07`"
+                                                class="cursor-pointer gap-2"
+                                            >
+                                                <FileMinus2 class="size-4" />
+                                                <span>Nota de crédito</span>
+                                            </Link>
+                                        </DropdownMenuItem>
+                                        <DropdownMenuItem as-child>
+                                            <Link
+                                                :href="`/facturacion/notas?comprobante=${c.id}&tipo=08`"
+                                                class="cursor-pointer gap-2"
+                                            >
+                                                <FilePlus2 class="size-4" />
+                                                <span>Nota de débito</span>
+                                            </Link>
+                                        </DropdownMenuItem>
+                                    </template>
+
                                     <DropdownMenuSeparator
                                         v-if="puedeAnular(c)"
                                     />
@@ -1034,10 +1081,7 @@ async function consultarBaja(voidedId: number): Promise<void> {
 
         <!-- ── MODAL RESPUESTA SUNAT / CDR ──────────────────────────────── -->
         <Dialog v-model:open="showModalCdr">
-            <DialogContent
-                v-if="comprobanteCdr"
-                class="rounded-xs sm:max-w-md"
-            >
+            <DialogContent v-if="comprobanteCdr" class="rounded-xs sm:max-w-md">
                 <DialogHeader>
                     <DialogTitle class="flex items-center gap-2">
                         <FileText class="size-5 text-primary" />
@@ -1100,7 +1144,9 @@ async function consultarBaja(voidedId: number): Promise<void> {
                             class="mt-1 list-disc space-y-0.5 pl-4 text-[11px] text-muted-foreground"
                         >
                             <li
-                                v-for="(nota, idx) in comprobanteCdr.sunat_notas"
+                                v-for="(
+                                    nota, idx
+                                ) in comprobanteCdr.sunat_notas"
                                 :key="idx"
                             >
                                 {{ nota }}

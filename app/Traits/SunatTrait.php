@@ -31,6 +31,7 @@ trait SunatTrait
      * }>  $items
      * @param  float  $descuentoGlobal  Con IGV; solo reduce las operaciones gravadas.
      * @param  float  $icbperPorBolsa  En la moneda del comprobante.
+     * @param  bool  $descuentoEnPrecio  Las notas no declaran descuentos: el valor unitario ya es el neto.
      * @return array{
      *     detalles: array<int, array<string, mixed>>,
      *     mto_oper_gravadas: float,
@@ -48,10 +49,26 @@ trait SunatTrait
      *     cargo_descuento_global: array{cod_tipo: string, monto_base: float, factor: float, monto: float}|null,
      * }
      */
-    public function calcularTotalesSunat(array $items, float $descuentoGlobal, float $porcentajeIgv, float $icbperPorBolsa): array
+    public function calcularTotalesSunat(array $items, float $descuentoGlobal, float $porcentajeIgv, float $icbperPorBolsa, bool $descuentoEnPrecio = false): array
     {
         $factorIgv = $porcentajeIgv / 100;
         $detalles = array_map(fn (array $item): array => $this->calcularLinea($item, $porcentajeIgv, $icbperPorBolsa), $items);
+
+        if ($descuentoEnPrecio) {
+            $detalles = array_map(static function (array $d): array {
+                if ($d['cargo_descuento'] !== null) {
+                    $d['mto_valor_unitario'] = round($d['mto_base_igv'] / $d['cantidad'], 10);
+                    $d['cargo_descuento'] = null;
+                }
+
+                // En una nota de débito SUNAT rechaza (3101) una tasa en líneas sin IGV.
+                if (! in_array($d['tipo_afectacion_igv'], ['10', '11'], true)) {
+                    $d['porcentaje_igv'] = 0.0;
+                }
+
+                return $d;
+            }, $detalles);
+        }
 
         $sumar = static fn (string $campo, array $afectaciones): float => round(array_sum(array_map(
             static fn (array $d): float => in_array($d['tipo_afectacion_igv'], $afectaciones, true) ? $d[$campo] : 0.0,

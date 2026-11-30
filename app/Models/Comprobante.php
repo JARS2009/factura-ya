@@ -41,6 +41,7 @@ use Illuminate\Support\Carbon;
  * @property string $mto_oper_inafectas
  * @property string $mto_oper_gratuitas
  * @property string $mto_igv
+ * @property string $mto_igv_gratuitas
  * @property string $mto_icbper
  * @property string $mto_descuento_global
  * @property string $mto_imp_venta
@@ -60,7 +61,11 @@ use Illuminate\Support\Carbon;
  * @property string|null $facturalo_documento_id
  * @property Carbon|null $enviando_desde
  * @property Carbon|null $respondido_at
+ * @property int|null $comprobante_afectado_id
+ * @property string|null $motivo_codigo
+ * @property string|null $motivo_descripcion
  * @property-read string $numero
+ * @property-read Comprobante|null $comprobanteAfectado
  */
 class Comprobante extends Model implements BelongsToSucursal
 {
@@ -70,6 +75,13 @@ class Comprobante extends Model implements BelongsToSucursal
     public const TIPO_FACTURA = '01';
 
     public const TIPO_BOLETA = '03';
+
+    public const TIPO_NOTA_CREDITO = '07';
+
+    public const TIPO_NOTA_DEBITO = '08';
+
+    /** Nombre de cada tipo de documento (catálogo 01). */
+    public const NOMBRES = ['01' => 'FACTURA', '03' => 'BOLETA', '07' => 'NOTA DE CRÉDITO', '08' => 'NOTA DE DÉBITO'];
 
     public const ESTADO_PENDIENTE = 'pendiente';
 
@@ -124,6 +136,41 @@ class Comprobante extends Model implements BelongsToSucursal
     public function esFactura(): bool
     {
         return $this->tipo_documento === self::TIPO_FACTURA;
+    }
+
+    public function esNota(): bool
+    {
+        return in_array($this->tipo_documento, [self::TIPO_NOTA_CREDITO, self::TIPO_NOTA_DEBITO], true);
+    }
+
+    public function tieneBajaEnCurso(): bool
+    {
+        return $this->voidedDetails->contains(fn (VoidedDetail $detalle): bool => in_array(
+            $detalle->voidedDocument?->status,
+            [VoidedDocument::STATUS_PENDING, VoidedDocument::STATUS_PROCESSING],
+            true,
+        ));
+    }
+
+    public function nombreTipo(): string
+    {
+        return self::NOMBRES[$this->tipo_documento] ?? 'COMPROBANTE';
+    }
+
+    /** @return BelongsTo<Comprobante, $this> */
+    public function comprobanteAfectado(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'comprobante_afectado_id');
+    }
+
+    /**
+     * Notas de crédito y débito que modifican este comprobante.
+     *
+     * @return HasMany<Comprobante, $this>
+     */
+    public function notas(): HasMany
+    {
+        return $this->hasMany(self::class, 'comprobante_afectado_id');
     }
 
     /** @param Builder<Comprobante> $query */

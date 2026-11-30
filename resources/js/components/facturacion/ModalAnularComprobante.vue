@@ -11,6 +11,7 @@ import {
     DialogHeader,
     DialogTitle,
 } from '@/components/ui/dialog';
+import { enviarJson } from '@/lib/facturacion';
 
 export interface ComprobanteAnulable {
     id: number;
@@ -65,7 +66,8 @@ async function anular(): Promise<void> {
     }
 
     if (motivo.value.trim().length < 3) {
-        error.value = 'Ingresa el motivo de la anulación (mínimo 3 caracteres).';
+        error.value =
+            'Ingresa el motivo de la anulación (mínimo 3 caracteres).';
         return;
     }
 
@@ -73,30 +75,17 @@ async function anular(): Promise<void> {
     error.value = '';
 
     try {
-        const csrfToken =
-            (
-                document.querySelector(
-                    'meta[name="csrf-token"]',
-                ) as HTMLMetaElement | null
-            )?.content || '';
+        const { ok, datos: data } = await enviarJson<{
+            success?: boolean;
+            status?: string;
+            message?: string;
+            error?: string;
+            errors?: Record<string, string[]>;
+        }>(`/facturacion/comprobantes/${props.comprobante.id}/anular`, {
+            motivo: motivo.value.trim(),
+        });
 
-        const res = await fetch(
-            `/facturacion/comprobantes/${props.comprobante.id}/anular`,
-            {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    Accept: 'application/json',
-                    'X-CSRF-TOKEN': csrfToken,
-                    'X-Requested-With': 'XMLHttpRequest',
-                },
-                body: JSON.stringify({ motivo: motivo.value.trim() }),
-            },
-        );
-
-        const data = await res.json().catch(() => null);
-
-        if (!res.ok || data?.success === false) {
+        if (!ok || data?.success === false) {
             const validacion = data?.errors
                 ? String(Object.values(data.errors)[0])
                 : null;
@@ -105,12 +94,14 @@ async function anular(): Promise<void> {
                 data?.error ||
                 data?.message ||
                 'No se pudo anular el comprobante.';
+
             return;
         }
 
         if (data?.status === 'accepted') {
             toast.success(
-                data?.message || 'Comprobante anulado correctamente ante SUNAT.',
+                data?.message ||
+                    'Comprobante anulado correctamente ante SUNAT.',
             );
         } else {
             toast.info(
@@ -164,8 +155,13 @@ async function anular(): Promise<void> {
                 >
                     <AlertTriangle class="mt-0.5 size-4 shrink-0" />
                     <p class="leading-relaxed">
-                        Se enviará una <strong>Comunicación de Baja</strong> a
-                        SUNAT{{
+                        Se enviará la
+                        <strong>{{
+                            comprobante.numero.startsWith('B')
+                                ? 'baja por Resumen Diario'
+                                : 'Comunicación de Baja'
+                        }}</strong>
+                        a SUNAT{{
                             comprobante.metodo_emision === 'pse'
                                 ? ' mediante Facturalo PSE'
                                 : ''

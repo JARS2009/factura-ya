@@ -118,7 +118,7 @@ class FacturacionService
                 ?? $this->fallar('serie_id', "Ya existe un comprobante con el siguiente número de la serie {$serie->codigo_serie}: ajusta su número actual.");
         }
 
-        return $this->enviar($comprobante, $configuracion);
+        return $this->despachar($comprobante, $configuracion);
     }
 
     /**
@@ -149,7 +149,7 @@ class FacturacionService
             $this->fallar('emision', implode(' ', $faltantes));
         }
 
-        return $this->enviar($comprobante, $configuracion);
+        return $this->despachar($comprobante, $configuracion);
     }
 
     /** Aplica una respuesta de SUNAT o del PSE. Solo cambia comprobantes que siguen pendientes. */
@@ -190,7 +190,8 @@ class FacturacionService
 
             $tenant = tenant();
 
-            if ($resultado->estado === Comprobante::ESTADO_RECHAZADO && $tenant instanceof Tenant) {
+            // Solo boletas y facturas gastan bolsa.
+            if ($resultado->estado === Comprobante::ESTADO_RECHAZADO && $tenant instanceof Tenant && ! $actual->esNota()) {
                 $this->plan->devolverComprobante($tenant);
             }
 
@@ -198,18 +199,28 @@ class FacturacionService
         });
     }
 
-    /** @return Collection<int, Comprobante> */
-    public function pendientes(int $sucursalId): Collection
+    /**
+     * Envíos sin respuesta definitiva: boletas y facturas, o solo notas.
+     *
+     * @return Collection<int, Comprobante>
+     */
+    public function pendientes(int $sucursalId, bool $notas = false): Collection
     {
+        $tipos = $notas
+            ? [Comprobante::TIPO_NOTA_CREDITO, Comprobante::TIPO_NOTA_DEBITO]
+            : [Comprobante::TIPO_FACTURA, Comprobante::TIPO_BOLETA];
+
         return Comprobante::query()
             ->where('sucursal_id', $sucursalId)
+            ->whereIn('tipo_documento', $tipos)
             ->pendientes()
             ->latest('id')
             ->limit(20)
             ->get();
     }
 
-    private function enviar(Comprobante $comprobante, ConfiguracionEmpresa $configuracion): Comprobante
+    /** Envía un documento pendiente ya registrado y aplica la respuesta. */
+    public function despachar(Comprobante $comprobante, ConfiguracionEmpresa $configuracion): Comprobante
     {
         // Reserva el envío para que dos peticiones no manden el mismo comprobante a la vez.
         $reservado = Comprobante::query()
@@ -394,20 +405,36 @@ class FacturacionService
     ): Comprobante {
         $correlativo = Serie::query()->lockForUpdate()->findOrFail($serie->id)->incrementNumber();
         $datos = ['serie' => $serie->codigo_serie, 'correlativo' => $correlativo] + $datos;
-        $cliente = $datos['cliente'];
 
-        $comprobante = Comprobante::create([
+        return $this->crearRegistro($datos, [
             'empresa_id' => $sucursal->empresa_id,
             'sucursal_id' => $sucursal->id,
             'serie_id' => $serie->id,
             'user_id' => $userId,
-            'cliente_id' => $this->clienteDelCatalogo($cliente)?->id,
+            'cliente_id' => $this->clienteDelCatalogo($datos['cliente'])?->id,
             'metodo_pago_id' => $dto->metodo_pago_id,
             'referencia_pago' => $dto->referencia_pago,
             'clave_emision' => $dto->clave_emision,
+            'metodo_emision' => $configuracion->metodo_emision,
+            'entorno' => $configuracion->tipo_envio,
+            'nombre_archivo' => implode('-', [$sucursal->empresa->ruc, $datos['tipo_doc'], $serie->codigo_serie, $correlativo]),
+        ]);
+    }
+
+    /**
+     * Guarda un comprobante o nota ya calculado, pendiente de envío.
+     *
+     * @param  array<string, mixed>  $datos  Con serie y correlativo.
+     * @param  array<string, mixed>  $atributos  Contexto y referencias propias del documento.
+     */
+    public function crearRegistro(array $datos, array $atributos): Comprobante
+    {
+        $cliente = $datos['cliente'];
+
+        $comprobante = Comprobante::create($atributos + [
             'tipo_documento' => $datos['tipo_doc'],
-            'serie' => $serie->codigo_serie,
-            'correlativo' => $correlativo,
+            'serie' => $datos['serie'],
+            'correlativo' => $datos['correlativo'],
             'fecha_emision' => $datos['fecha_emision'],
             'fecha_vencimiento' => $datos['fecha_vencimiento'],
             'tipo_operacion' => $datos['tipo_operacion'],
@@ -432,10 +459,7 @@ class FacturacionService
             'detraccion_codigo' => $datos['detraccion']['codigo'] ?? null,
             'detraccion_monto' => $datos['detraccion']['monto'] ?? 0,
             'datos_emision' => $datos,
-            'metodo_emision' => $configuracion->metodo_emision,
-            'entorno' => $configuracion->tipo_envio,
             'estado' => Comprobante::ESTADO_PENDIENTE,
-            'nombre_archivo' => implode('-', [$sucursal->empresa->ruc, $datos['tipo_doc'], $serie->codigo_serie, $correlativo]),
         ]);
 
         $comprobante->detalles()->createMany(array_map(static fn (array $d): array => [

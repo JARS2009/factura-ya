@@ -263,11 +263,33 @@ del Alta PSE no se guarda.
 - Un cambio de importes va en `App\Traits\SunatTrait` y en su copia de vista previa
   `resources/js/lib/facturacion.ts`.
 - El comprobante guarda método, entorno y `datos_emision`; un reintento envía lo mismo.
+- **Servicios:** no hay comprobante aparte; es la unidad `ZZ` (o `HUR`)
+  (`Producto::UNIDADES_SERVICIO`, espejo `esServicio()` en el frontend). No llevan impuesto a
+  las bolsas ni van en guías de remisión.
 - `aceptado`: correlativo y bolsa consumidos. `rechazado`: el número no se reutiliza y la
   bolsa se devuelve. `pendiente` (sin respuesta definitiva): se reintenta con el mismo número,
   y mientras exista no se puede cambiar el método de la empresa.
 - Las pruebas sustituyen `SunatTransporte` y usan `Http::fake()`: nunca llaman a SUNAT ni a
   Facturalo.
+
+### 6.2 Notas de crédito y débito
+
+- Son filas de `comprobantes` (tipos `07` y `08`) ligadas por `comprobante_afectado_id`.
+  `NotaService` decide qué motivos y qué documento admiten una nota; no consumen la bolsa.
+- La serie empieza con `F` o `B`, igual que el comprobante que corrigen.
+
+### 6.3 Anulación (baja)
+
+- `VoidedService`: boletas y notas de serie `B` van por Resumen Diario (RC); facturas y notas
+  de serie `F`, por comunicación de baja (RA). Plazo: 7 días.
+- Solo un CDR definitivo cambia el estado. Sin respuesta, la baja queda en proceso y se consulta.
+
+### 6.4 Guías de remisión
+
+- `GuiaRemisionService` elige emisor: `GuiaSunatService` o `Pse\FacturaloGuiaService`, ambos
+  con el contrato `EmisorGuia`. Exigen `guia_activo` y una serie `T`; no consumen la bolsa.
+- SUNAT no tiene pruebas para guías: con certificado propio, `beta` envía al servidor de
+  `GRE_PRUEBAS_URL` (por defecto, el simulador público de Nubefact). No usar datos reales.
 
 ---
 
@@ -316,6 +338,8 @@ Cada módulo con datos de sucursal debe cubrir:
 | Serie                | De sucursal         | ✅                  | Empresa de la sucursal + `scopeBindings()`                |
 | Comprobante          | De sucursal         | ✅                  | `context` + `sucursal.owns`; emite cualquier rol          |
 | ComprobanteDetalle   | Indirecta           | ✅                  | A través de su comprobante                                |
+| VoidedDocument       | De sucursal         | —                   | Se crea desde su comprobante (`sucursal.owns`)            |
+| GuiaRemision         | De sucursal         | ✅                  | `context` + `sucursal.owns`; emite cualquier rol          |
 | User                 | Catálogo del tenant | —                   | `rol:super-admin`                                         |
 | Role                 | Catálogo del tenant | —                   | Sembrado, sin edición                                     |
 | Tenant               | Central             | —                   | Solo `admin.CENTRAL_DOMAIN`                               |

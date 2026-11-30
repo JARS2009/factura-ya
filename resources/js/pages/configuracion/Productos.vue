@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useForm } from '@inertiajs/vue3';
-import { ref } from 'vue';
+import { Briefcase, Package } from '@lucide/vue';
+import { computed, ref } from 'vue';
 import AccionesRegistro from '@/components/configuracion/AccionesRegistro.vue';
 import CatalogoPagina from '@/components/configuracion/CatalogoPagina.vue';
 import InputError from '@/components/InputError.vue';
@@ -17,6 +18,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { SearchSelect } from '@/components/ui/select';
+import { esServicio, unidadesDe } from '@/lib/facturacion';
 import type { Producto } from '@/types/models/catalogo';
 import type { PaginatedResponse } from '@/types/models/user';
 
@@ -41,23 +43,6 @@ defineProps<{
 
 const URL_BASE = '/configuracion/productos';
 
-const unidades = [
-    { value: 'NIU', label: 'Unidad (NIU)' },
-    { value: 'ZZ', label: 'Servicio (ZZ)' },
-    { value: 'KGM', label: 'Kilogramo (KGM)' },
-    { value: 'GRM', label: 'Gramo (GRM)' },
-    { value: 'LTR', label: 'Litro (LTR)' },
-    { value: 'MLT', label: 'Mililitro (MLT)' },
-    { value: 'MTR', label: 'Metro (MTR)' },
-    { value: 'MTK', label: 'Metro cuadrado (MTK)' },
-    { value: 'MTQ', label: 'Metro cúbico (MTQ)' },
-    { value: 'BX', label: 'Caja (BX)' },
-    { value: 'PK', label: 'Paquete (PK)' },
-    { value: 'DZN', label: 'Docena (DZN)' },
-    { value: 'GLL', label: 'Galón (GLL)' },
-    { value: 'BO', label: 'Botella (BO)' },
-    { value: 'HUR', label: 'Hora (HUR)' },
-];
 const afectaciones = [
     { value: '10', label: 'Gravado (con IGV)' },
     { value: '20', label: 'Exonerado' },
@@ -78,6 +63,17 @@ const form = useForm({
     codigo_detraccion: '' as string,
     is_active: true,
 });
+
+const servicio = computed(() => esServicio(form.unidad_medida));
+
+function cambiarTipo(aServicio: boolean): void {
+    if (aServicio === servicio.value) {
+        return;
+    }
+
+    form.unidad_medida = aServicio ? 'ZZ' : 'NIU';
+    form.impuesto_bolsa = false;
+}
 
 function abrir(producto?: Producto): void {
     editando.value = producto?.id ?? null;
@@ -144,6 +140,12 @@ function guardar(): void {
                 </td>
                 <td class="px-4 py-2.5 text-xs">
                     {{ producto.unidad_medida }}
+                    <Badge
+                        v-if="esServicio(producto.unidad_medida)"
+                        variant="outline"
+                        class="ml-1"
+                        >Servicio</Badge
+                    >
                 </td>
                 <td class="px-4 py-2.5 text-right font-mono">
                     S/ {{ producto.precio_venta }}
@@ -170,14 +172,35 @@ function guardar(): void {
                 <DialogContent class="sm:max-w-2xl">
                     <form class="space-y-4" @submit.prevent="guardar">
                         <DialogHeader>
-                            <DialogTitle>{{
-                                editando ? 'Editar Producto' : 'Nuevo Producto'
-                            }}</DialogTitle>
+                            <DialogTitle>
+                                {{ editando ? 'Editar' : 'Nuevo' }}
+                                {{ servicio ? 'Servicio' : 'Producto' }}
+                            </DialogTitle>
                             <DialogDescription class="text-xs">
-                                El precio incluye IGV cuando el producto está
-                                gravado.
+                                El precio incluye IGV cuando está gravado.
                             </DialogDescription>
                         </DialogHeader>
+
+                        <div class="grid grid-cols-2 gap-1.5">
+                            <Button
+                                type="button"
+                                size="sm"
+                                :variant="servicio ? 'outline' : 'default'"
+                                :aria-pressed="!servicio"
+                                @click="cambiarTipo(false)"
+                            >
+                                <Package class="size-4" /> Producto
+                            </Button>
+                            <Button
+                                type="button"
+                                size="sm"
+                                :variant="servicio ? 'default' : 'outline'"
+                                :aria-pressed="servicio"
+                                @click="cambiarTipo(true)"
+                            >
+                                <Briefcase class="size-4" /> Servicio
+                            </Button>
+                        </div>
 
                         <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
                             <div class="space-y-1.5">
@@ -220,10 +243,13 @@ function guardar(): void {
                                 <Label>Unidad de medida *</Label>
                                 <SearchSelect
                                     v-model="form.unidad_medida"
-                                    :options="unidades"
+                                    :options="unidadesDe(servicio)"
                                 />
                                 <InputError
-                                    :message="form.errors.unidad_medida"
+                                    :message="
+                                        form.errors.unidad_medida ??
+                                        form.errors.impuesto_bolsa
+                                    "
                                 />
                             </div>
                             <div class="space-y-1.5">
@@ -267,6 +293,7 @@ function guardar(): void {
                                 />
                             </div>
                             <label
+                                v-if="!servicio"
                                 class="flex cursor-pointer items-center gap-2 self-end pb-2 text-sm"
                             >
                                 <input

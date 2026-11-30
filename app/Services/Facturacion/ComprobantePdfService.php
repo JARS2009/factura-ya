@@ -53,7 +53,18 @@ class ComprobantePdfService
             'datos' => $datos,
             'empresa' => $empresa,
             'sucursal' => $comprobante->sucursal,
-            'titulo' => $comprobante->esFactura() ? 'FACTURA ELECTRÓNICA' : 'BOLETA DE VENTA ELECTRÓNICA',
+            'titulo' => $comprobante->tipo_documento === Comprobante::TIPO_BOLETA
+                ? 'BOLETA DE VENTA ELECTRÓNICA'
+                : $comprobante->nombreTipo().' ELECTRÓNICA',
+            // En las notas: qué documento modifican y por qué.
+            'modifica' => isset($datos['nota'])
+                ? Comprobante::NOMBRES[$datos['nota']['tipo_afectado']].' '.$datos['nota']['numero_afectado']
+                : null,
+            'formaDePago' => match (true) {
+                $comprobante->forma_pago === Comprobante::FORMA_CREDITO => 'Crédito',
+                $comprobante->esNota() => '-',
+                default => 'Contado'.($comprobante->metodoPago ? ' · '.$comprobante->metodoPago->nombre : ''),
+            },
             'tipoDocumentoCliente' => match ($comprobante->cliente_tipo_documento) {
                 '6' => 'RUC',
                 '4' => 'CARNÉ EXT.',

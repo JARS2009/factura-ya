@@ -202,8 +202,20 @@ class FacturaloEmisionService implements EmisorComprobante
             // Siempre se envía: si no, Facturalo usa la tasa que tenga configurada la empresa allí.
             'porcentajeIgv' => $datos['porcentaje_igv'],
             'cliente' => $this->construirCliente($datos['cliente']),
-            'items' => array_map($this->construirItem(...), $datos['detalles']),
+            'items' => array_map($this->construirItem(...), $datos['nota']['detalles_referencia'] ?? $datos['detalles']),
         ];
+
+        if (isset($datos['nota'])) {
+            $nota = $datos['nota'];
+            $esCredito = $datos['tipo_doc'] === Comprobante::TIPO_NOTA_CREDITO;
+            $documento['nota'] = [
+                'documentoQueSeModifica' => Comprobante::NOMBRES[$nota['tipo_afectado']],
+                'documentoQueSeModificaSerie' => $nota['serie_afectado'],
+                'documentoQueSeModificaCorrelativo' => (string) $nota['correlativo_afectado'],
+                $esCredito ? 'tipoDeNotaDeCredito' : 'tipoDeNotaDeDebito' => $nota['codigo_motivo'],
+                'sustento' => $nota['descripcion'],
+            ];
+        }
 
         if ($datos['forma_pago'] === Comprobante::FORMA_CREDITO) {
             $documento['fechaVencimiento'] = $datos['fecha_vencimiento'];
@@ -309,7 +321,7 @@ class FacturaloEmisionService implements EmisorComprobante
     }
 
     /** El CDR se guarda como ZIP, igual que el de SUNAT; si llega el XML suelto, se empaqueta. */
-    private function comoZip(string $contenido, string $nombreArchivo): string
+    public function comoZip(string $contenido, string $nombreArchivo): string
     {
         if (str_starts_with($contenido, "PK\x03\x04")) {
             return $contenido;

@@ -1,4 +1,4 @@
-export type TipoDocumentoComprobante = '01' | '03';
+export type TipoDocumentoComprobante = '01' | '03' | '07' | '08';
 
 export interface DatosEmision {
     metodo: 'certificado' | 'pse';
@@ -65,6 +65,38 @@ export interface LineaComprobante {
     gratuito: boolean;
     impuesto_bolsa: boolean;
     codigo_detraccion: string | null;
+    /** En una nota: descuento por unidad del documento original, para devoluciones parciales. */
+    descuento_unitario?: number;
+}
+
+export interface ReferenciaNota {
+    id: number;
+    numero: string;
+    serie: string;
+    tipo_documento: '01' | '03';
+    tipo: string;
+    fecha_emision: string;
+    entorno: string;
+    cliente: { nombre: string; numero_documento: string };
+    moneda: 'PEN' | 'USD';
+    tipo_cambio: number | null;
+    porcentaje_igv: number;
+    forma_pago: string;
+    saldo_credito: number | null;
+    total: number;
+    disponible: number;
+    motivos: Record<'07' | '08', { codigo: string; nombre: string }[]>;
+    lineas: Omit<LineaComprobante, 'clave' | 'codigo_detraccion'>[];
+}
+
+export interface DocumentoEncontrado {
+    id: number;
+    numero: string;
+    tipo: string;
+    cliente: string;
+    fecha: string;
+    moneda: string;
+    total: string;
 }
 
 export interface ProductoEmision {

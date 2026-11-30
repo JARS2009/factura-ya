@@ -20,14 +20,20 @@ use Greenter\Model\Response\BaseResult;
 use Greenter\Model\Response\BillResult;
 use Greenter\Model\Response\CdrResponse;
 use Greenter\Model\Response\StatusCdrResult;
+use Greenter\Model\Sale\BaseSale;
 use Greenter\Model\Sale\Charge;
 use Greenter\Model\Sale\Cuota;
 use Greenter\Model\Sale\Detraction;
+use Greenter\Model\Sale\Document;
 use Greenter\Model\Sale\FormaPagos\FormaPagoContado;
 use Greenter\Model\Sale\FormaPagos\FormaPagoCredito;
 use Greenter\Model\Sale\Invoice;
 use Greenter\Model\Sale\Legend;
+use Greenter\Model\Sale\Note;
 use Greenter\Model\Sale\SaleDetail;
+use Greenter\Model\Summary\Summary;
+use Greenter\Model\Summary\SummaryDetail;
+use Greenter\Model\Summary\SummaryGratuitas;
 use Greenter\Model\Voided\Voided;
 use Greenter\Model\Voided\VoidedDetail as GreenterVoidedDetail;
 use Greenter\See;
@@ -74,7 +80,10 @@ class SunatService implements EmisorComprobante
     public function enviar(Comprobante $comprobante, ConfiguracionEmpresa $configuracion): ResultadoEnvio
     {
         $empresa = $comprobante->empresa;
-        $invoice = $this->construirInvoice($comprobante->datos_emision, $empresa, $comprobante->sucursal);
+        $datos = $comprobante->datos_emision;
+        $invoice = isset($datos['nota'])
+            ? $this->construirNota($datos, $empresa, $comprobante->sucursal)
+            : $this->construirInvoice($datos, $empresa, $comprobante->sucursal);
         $xml = $this->firmar($invoice, $configuracion);
         $hash = $this->extraerHash($xml);
 
@@ -86,7 +95,7 @@ class SunatService implements EmisorComprobante
 
         // Un envío anterior pudo llegar sin que recibiéramos la respuesta: se recupera su CDR.
         if ((int) $error?->getCode() === self::CODIGO_YA_REGISTRADO && $comprobante->entorno === ConfiguracionEmpresa::ENVIO_PRODUCCION) {
-            $consulta = $this->transporte->consultarCdr($usuario, $clave, $empresa->ruc, $invoice);
+            $consulta = $this->transporte->consultarCdr($usuario, $clave, $empresa->ruc, $datos['tipo_doc'], $datos['serie'], (int) $datos['correlativo']);
 
             if ($consulta instanceof StatusCdrResult && $consulta->getCdrResponse()) {
                 return $this->interpretarCdr($consulta->getCdrResponse(), $consulta->getCdrZip(), $xml, $hash);
@@ -96,8 +105,8 @@ class SunatService implements EmisorComprobante
         return $this->interpretar($resultado, $xml, $hash);
     }
 
-    /** XML firmado del comprobante, sin enviarlo. */
-    public function firmar(Invoice $invoice, ConfiguracionEmpresa $configuracion): string
+    /** XML firmado del comprobante o la nota, sin enviarlo. */
+    public function firmar(Invoice|Note $invoice, ConfiguracionEmpresa $configuracion): string
     {
         $see = new See;
         $see->setCertificate($this->certificadoPem($configuracion));
@@ -105,7 +114,7 @@ class SunatService implements EmisorComprobante
         return (string) $see->getXmlSigned($invoice);
     }
 
-    /** Arma la Comunicación de Baja (RA) de Greenter para un comprobante. */
+    /** Comunicación de Baja (RA): facturas y sus notas. */
     public function construirBaja(
         VoidedDocument $voidedDocument,
         Comprobante $comprobante,
@@ -130,64 +139,73 @@ class SunatService implements EmisorComprobante
             ->setDetails($detalles);
     }
 
-    /** XML firmado de la Comunicación de Baja, sin enviarla. */
-    public function firmarBaja(Voided $voided, ConfiguracionEmpresa $configuracion): string
+    /** Resumen Diario (RC) con estado de baja: SUNAT no admite boletas ni sus notas en una RA. */
+    public function construirResumenDeBaja(
+        VoidedDocument $voidedDocument,
+        Comprobante $comprobante,
+        Empresa $empresa,
+        Sucursal $sucursal,
+    ): Summary {
+        $tipoCliente = $comprobante->cliente_tipo_documento === '0' ? '1' : $comprobante->cliente_tipo_documento;
+        $detalle = (new SummaryDetail)
+            ->setTipoDoc($comprobante->tipo_documento)
+            ->setSerieNro("{$comprobante->serie}-{$comprobante->correlativo}")
+            ->setEstado('3')
+            ->setClienteTipo($tipoCliente)
+            ->setClienteNro($comprobante->cliente_numero_documento)
+            ->setTotal((float) $comprobante->mto_imp_venta)
+            ->setMtoOperGravadas((float) $comprobante->mto_oper_gravadas)
+            ->setMtoOperExoneradas((float) $comprobante->mto_oper_exoneradas)
+            ->setMtoOperInafectas((float) $comprobante->mto_oper_inafectas)
+            ->setMtoIGV((float) $comprobante->mto_igv)
+            ->setPorcentajeIgv((float) ($comprobante->datos_emision['porcentaje_igv'] ?? 18))
+            ->setMtoIcbper((float) $comprobante->mto_icbper);
+
+        $gratuitas = (float) $comprobante->mto_oper_gratuitas;
+
+        if ($gratuitas > 0) {
+            // Desde 2027 SUNAT separa las gratuitas por afectación y retira el concepto único.
+            $voidedDocument->reference_date->year >= 2027
+                ? $detalle->setGratuitas((new SummaryGratuitas)->setMtoGravadas($gratuitas)->setMtoIgv((float) $comprobante->mto_igv_gratuitas))
+                : $detalle->setMtoOperGratuitas($gratuitas);
+        }
+
+        $nota = $comprobante->datos_emision['nota'] ?? null;
+
+        if ($nota) {
+            $detalle->setDocReferencia((new Document)->setTipoDoc($nota['tipo_afectado'])->setNroDoc($nota['numero_afectado']));
+        }
+
+        return (new Summary)
+            ->setCorrelativo($voidedDocument->correlativo)
+            ->setFecGeneracion(new DateTime($comprobante->fecha_emision->format('Y-m-d')))
+            ->setFecResumen(new DateTime($voidedDocument->reference_date->format('Y-m-d')))
+            ->setMoneda($comprobante->moneda ?: 'PEN')
+            ->setCompany($this->construirEmisor($empresa, $sucursal))
+            ->setDetails([$detalle]);
+    }
+
+    /** XML firmado de la comunicación o del resumen, sin enviarlo. */
+    public function firmarBaja(Voided|Summary $documento, ConfiguracionEmpresa $configuracion): string
     {
         $see = new See;
         $see->setCertificate($this->certificadoPem($configuracion));
 
-        return (string) $see->getXmlSigned($voided);
+        return (string) $see->getXmlSigned($documento);
     }
 
     /** @param array<string, mixed> $datos Lo que calculó FacturacionService. */
     public function construirInvoice(array $datos, Empresa $empresa, Sucursal $sucursal): Invoice
     {
         $invoice = new Invoice;
-        $invoice
-            ->setUblVersion('2.1')
-            ->setTipoDoc($datos['tipo_doc'])
-            ->setTipoOperacion($datos['tipo_operacion'])
-            ->setSerie($datos['serie'])
-            ->setCorrelativo((string) $datos['correlativo'])
-            ->setFechaEmision(new DateTime($datos['fecha_emision']))
-            ->setTipoMoneda($datos['moneda'])
-            ->setCompany($this->construirEmisor($empresa, $sucursal))
-            ->setClient($this->construirCliente($datos['cliente']))
-            ->setMtoIGV($datos['mto_igv'])
-            ->setTotalImpuestos($datos['total_impuestos'])
-            ->setValorVenta($datos['valor_venta'])
-            ->setSubTotal($datos['sub_total'])
-            ->setMtoImpVenta($datos['mto_imp_venta'])
-            ->setDetails(array_map($this->construirDetalle(...), $datos['detalles']))
-            ->setLegends(array_map(
-                static fn (array $leyenda): Legend => (new Legend)->setCode($leyenda['code'])->setValue($leyenda['value']),
-                $datos['leyendas'],
-            ));
-
-        // SUNAT no admite subtotales de tributo en cero: cada base se informa solo si existe.
-        if ($datos['mto_oper_gravadas'] > 0) {
-            $invoice->setMtoOperGravadas($datos['mto_oper_gravadas']);
-        }
-        if ($datos['mto_oper_exoneradas'] > 0) {
-            $invoice->setMtoOperExoneradas($datos['mto_oper_exoneradas']);
-        }
-        if ($datos['mto_oper_inafectas'] > 0) {
-            $invoice->setMtoOperInafectas($datos['mto_oper_inafectas']);
-        }
-        if ($datos['mto_oper_gratuitas'] > 0) {
-            $invoice->setMtoOperGratuitas($datos['mto_oper_gratuitas'])->setMtoIGVGratuitas($datos['mto_igv_gratuitas']);
-        }
-        if ($datos['icbper'] > 0) {
-            $invoice->setIcbper($datos['icbper']);
-        }
+        $invoice->setTipoOperacion($datos['tipo_operacion']);
+        $this->completar($invoice, $datos, $empresa, $sucursal);
+        $invoice->setValorVenta($datos['valor_venta'])->setSubTotal($datos['sub_total']);
 
         if ($datos['forma_pago'] === Comprobante::FORMA_CREDITO) {
             $invoice
                 ->setFormaPago(new FormaPagoCredito($datos['monto_neto_pendiente'], $datos['moneda']))
-                ->setCuotas(array_map(
-                    static fn (array $cuota): Cuota => (new Cuota)->setMonto($cuota['monto'])->setFechaPago(new DateTime($cuota['fecha'])),
-                    $datos['cuotas'],
-                ))
+                ->setCuotas($this->construirCuotas($datos['cuotas']))
                 ->setFecVencimiento(new DateTime($datos['fecha_vencimiento']));
         } else {
             $invoice->setFormaPago(new FormaPagoContado);
@@ -216,6 +234,88 @@ class SunatService implements EmisorComprobante
         }
 
         return $invoice;
+    }
+
+    /**
+     * Nota de crédito o débito. Greenter no escribe descuentos en las notas: llegan ya
+     * incorporados al valor de cada línea.
+     *
+     * @param  array<string, mixed>  $datos  Lo que calculó NotaService.
+     */
+    public function construirNota(array $datos, Empresa $empresa, Sucursal $sucursal): Note
+    {
+        $nota = new Note;
+        $this->completar($nota, $datos, $empresa, $sucursal);
+        $nota->setValorVenta($datos['valor_venta'])->setSubTotal($datos['sub_total']);
+        $nota
+            ->setTipDocAfectado($datos['nota']['tipo_afectado'])
+            ->setNumDocfectado($datos['nota']['numero_afectado'])
+            ->setCodMotivo($datos['nota']['codigo_motivo'])
+            ->setDesMotivo($this->limpiar($datos['nota']['descripcion']));
+
+        // Solo el ajuste de cuotas (motivo 13) declara forma de pago.
+        if ($datos['forma_pago'] === Comprobante::FORMA_CREDITO) {
+            $nota
+                ->setFormaPago(new FormaPagoCredito($datos['monto_neto_pendiente'], $datos['moneda']))
+                ->setCuotas($this->construirCuotas($datos['cuotas']));
+        }
+
+        return $nota;
+    }
+
+    /**
+     * Cabecera, importes y líneas comunes a comprobantes y notas.
+     *
+     * @param  array<string, mixed>  $datos
+     */
+    private function completar(BaseSale $documento, array $datos, Empresa $empresa, Sucursal $sucursal): void
+    {
+        $documento
+            ->setUblVersion('2.1')
+            ->setTipoDoc($datos['tipo_doc'])
+            ->setSerie($datos['serie'])
+            ->setCorrelativo((string) $datos['correlativo'])
+            ->setFechaEmision(new DateTime($datos['fecha_emision']))
+            ->setTipoMoneda($datos['moneda'])
+            ->setCompany($this->construirEmisor($empresa, $sucursal))
+            ->setClient($this->construirCliente($datos['cliente']))
+            ->setMtoIGV($datos['mto_igv'])
+            ->setTotalImpuestos($datos['total_impuestos'])
+            ->setMtoImpVenta($datos['mto_imp_venta'])
+            ->setDetails(array_map($this->construirDetalle(...), $datos['detalles']))
+            ->setLegends(array_map(
+                static fn (array $leyenda): Legend => (new Legend)->setCode($leyenda['code'])->setValue($leyenda['value']),
+                $datos['leyendas'],
+            ));
+
+        // SUNAT no admite subtotales de tributo en cero: cada base se informa solo si existe.
+        if ($datos['mto_oper_gravadas'] > 0) {
+            $documento->setMtoOperGravadas($datos['mto_oper_gravadas']);
+        }
+        if ($datos['mto_oper_exoneradas'] > 0) {
+            $documento->setMtoOperExoneradas($datos['mto_oper_exoneradas']);
+        }
+        if ($datos['mto_oper_inafectas'] > 0) {
+            $documento->setMtoOperInafectas($datos['mto_oper_inafectas']);
+        }
+        if ($datos['mto_oper_gratuitas'] > 0) {
+            $documento->setMtoOperGratuitas($datos['mto_oper_gratuitas'])->setMtoIGVGratuitas($datos['mto_igv_gratuitas']);
+        }
+        if ($datos['icbper'] > 0) {
+            $documento->setIcbper($datos['icbper']);
+        }
+    }
+
+    /**
+     * @param  array<int, array{monto: float, fecha: string}>  $cuotas
+     * @return array<int, Cuota>
+     */
+    private function construirCuotas(array $cuotas): array
+    {
+        return array_map(
+            static fn (array $cuota): Cuota => (new Cuota)->setMonto($cuota['monto'])->setFechaPago(new DateTime($cuota['fecha'])),
+            $cuotas,
+        );
     }
 
     /** Certificado en PEM (llave privada y certificado), venga como .pem o como .p12/.pfx. */

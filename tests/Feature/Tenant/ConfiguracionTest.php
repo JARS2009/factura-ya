@@ -73,6 +73,16 @@ class ConfiguracionTest extends TenantTestCase
         $this->post(self::BASE.'/productos', $this->producto())->assertSessionHasNoErrors();
     }
 
+    public function test_a_service_is_saved_without_the_plastic_bag_tax(): void
+    {
+        $this->post(self::BASE.'/productos', $this->producto(['unidad_medida' => 'ZZ', 'impuesto_bolsa' => true]))
+            ->assertSessionHasErrors('impuesto_bolsa');
+        $this->post(self::BASE.'/productos', $this->producto(['unidad_medida' => 'ZZ', 'impuesto_bolsa' => false]))
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame('ZZ', Producto::query()->sole()->unidad_medida);
+    }
+
     public function test_a_product_rejects_invalid_tax_and_price(): void
     {
         $this->post(self::BASE.'/productos', $this->producto(['tipo_afectacion_igv' => '99', 'precio_venta' => '-1', 'unidad_medida' => 'XX']))
