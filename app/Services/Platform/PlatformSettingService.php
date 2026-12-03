@@ -15,6 +15,7 @@ class PlatformSettingService
     private const RESPALDOS = [
         PlatformSetting::FACTURALO_TOKEN => 'services.facturalo.user_token',
         PlatformSetting::APIPERU_TOKEN => 'services.apiperu.token',
+        PlatformSetting::WHATSAPP_TOKEN => 'services.whatsapp.token',
     ];
 
     /** Devuelve una cadena vacía si no está configurado. */

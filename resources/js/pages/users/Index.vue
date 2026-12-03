@@ -8,6 +8,8 @@ import { Head, router, usePage } from '@inertiajs/vue3';
 import {
     Building2,
     MapPin,
+    MessageCircle,
+    MessageCircleOff,
     Pencil,
     Power,
     RotateCcw,
@@ -92,6 +94,21 @@ function setEstado(key: string) {
 
 function restaurar(user: User) {
     router.post(`/users/${user.id}/restore`, {}, { preserveScroll: true });
+}
+
+function conectarWhatsapp(user: User) {
+    router.post(`/users/${user.id}/whatsapp`, {}, { preserveScroll: true });
+}
+
+function desconectarWhatsapp(user: User) {
+    router.delete(`/users/${user.id}/whatsapp`, { preserveScroll: true });
+}
+
+/** +51 987 654 321 */
+function telefonoLegible(telefono: string): string {
+    return telefono.length === 11 && telefono.startsWith('51')
+        ? `+51 ${telefono.slice(2).replace(/(\d{3})(?=\d)/g, '$1 ')}`
+        : `+${telefono}`;
 }
 
 function toggleActivo(user: User) {
@@ -287,6 +304,29 @@ function getInitials(name: string): string {
                                         >
                                             {{ user.email }}
                                         </p>
+                                        <p
+                                            v-if="user.telefono"
+                                            class="mt-0.5 flex items-center gap-1 text-[11px] text-muted-foreground"
+                                        >
+                                            <MessageCircle
+                                                class="size-3"
+                                                :class="
+                                                    user.whatsapp_conectado_at
+                                                        ? 'text-primary'
+                                                        : ''
+                                                "
+                                            />
+                                            <span class="font-mono">{{
+                                                telefonoLegible(user.telefono)
+                                            }}</span>
+                                            <span
+                                                v-if="
+                                                    user.whatsapp_conectado_at
+                                                "
+                                                class="font-semibold text-primary"
+                                                >· WhatsApp conectado</span
+                                            >
+                                        </p>
                                     </div>
                                 </div>
                             </td>
@@ -429,6 +469,20 @@ function getInitials(name: string): string {
                                         >
                                             <Pencil />
                                             Editar
+                                        </DropdownMenuItem>
+                                        <DropdownMenuItem
+                                            v-if="!user.whatsapp_conectado_at"
+                                            @select="conectarWhatsapp(user)"
+                                        >
+                                            <MessageCircle />
+                                            Conectar por WhatsApp
+                                        </DropdownMenuItem>
+                                        <DropdownMenuItem
+                                            v-if="user.whatsapp_conectado_at"
+                                            @select="desconectarWhatsapp(user)"
+                                        >
+                                            <MessageCircleOff />
+                                            Desconectar WhatsApp
                                         </DropdownMenuItem>
                                         <DropdownMenuItem
                                             @select="openAssignEmpresas(user)"

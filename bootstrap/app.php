@@ -33,8 +33,8 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->encryptCookies(except: ['appearance', 'sidebar_state']);
 
-        // Lo llama Facturalo desde fuera: se valida con su firma HMAC.
-        $middleware->preventRequestForgery(except: ['webhooks/facturalo/*']);
+        // Los llaman Facturalo y el servicio de WhatsApp desde fuera: se validan con su firma HMAC.
+        $middleware->preventRequestForgery(except: ['webhooks/facturalo/*', 'webhooks/whatsapp']);
 
         // Antes del enrutamiento: ver InitializeTenancyForTenantHosts.
         $middleware->append(InitializeTenancyForTenantHosts::class);

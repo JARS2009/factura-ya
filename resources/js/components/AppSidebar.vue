@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Link, usePage } from '@inertiajs/vue3';
 import {
+    Bot,
     Building2,
     LayoutGrid,
     RefreshCw,
@@ -41,6 +42,7 @@ const centralNavItems: NavItem[] = [
         activeUrl: '/admin/configuracion',
         icon: Settings,
     },
+    { title: 'Claves de IA', href: '/admin/ia', icon: Bot },
 ];
 
 // Navegación principal del tenant

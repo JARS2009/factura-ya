@@ -11,6 +11,7 @@ use App\Models\Tenant;
 use App\Models\User;
 use App\Services\Sunat\ApiPeruService;
 use App\Services\Tenant\TenantPlanService;
+use App\Services\WhatsApp\VinculoWhatsAppService;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
@@ -21,6 +22,7 @@ class UserService
     public function __construct(
         private readonly ApiPeruService $apiPeruService,
         private readonly TenantPlanService $planService,
+        private readonly VinculoWhatsAppService $whatsapp,
     ) {}
 
     /** @return LengthAwarePaginator<int, User> */
@@ -86,11 +88,20 @@ class UserService
 
     public function actualizar(User $user, UpdateUserDTO $dto): User
     {
-        return DB::transaction(function () use ($user, $dto): User {
+        $telefonoAnterior = $user->telefono;
+
+        $user = DB::transaction(function () use ($user, $dto): User {
             $user->update($dto->toArray());
 
             return $user->fresh(['role']);
         });
+
+        // Otro número: el anterior deja de poder emitir y hay que volver a conectar.
+        if ($telefonoAnterior !== $user->telefono) {
+            $this->whatsapp->desconectar($user);
+        }
+
+        return $user;
     }
 
     private function exigirCupo(): void
@@ -104,6 +115,7 @@ class UserService
 
     public function eliminar(User $user): void
     {
+        $this->whatsapp->desconectar($user);
         $user->delete();
     }
 

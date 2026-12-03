@@ -30,6 +30,7 @@ const form = useForm({
     role_id: '' as string | number,
     name: '',
     num_doc: '',
+    telefono: '',
     email: '',
     password: '',
     is_active: true,
@@ -117,6 +118,7 @@ watch(
             form.role_id = props.user.role_id ?? '';
             form.name = props.user.name;
             form.num_doc = props.user.num_doc ?? '';
+            form.telefono = props.user.telefono ?? '';
             form.email = props.user.email;
             form.password = '';
             form.is_active = props.user.is_active;
@@ -245,6 +247,28 @@ function submit() {
                             :disabled="form.processing"
                         />
                         <InputError :message="form.errors.name" />
+                    </div>
+
+                    <!-- Celular (WhatsApp) -->
+                    <div class="space-y-1.5">
+                        <Label for="telefono" class="text-xs font-semibold">
+                            Celular (WhatsApp)
+                        </Label>
+                        <Input
+                            id="telefono"
+                            v-model="form.telefono"
+                            type="tel"
+                            inputmode="tel"
+                            placeholder="Ej. 987654321"
+                            maxlength="20"
+                            class="rounded-xs font-mono text-xs"
+                            :disabled="form.processing"
+                        />
+                        <InputError :message="form.errors.telefono" />
+                        <p class="text-[11px] text-muted-foreground">
+                            Para emitir por WhatsApp. Si es de otro país,
+                            incluye su código.
+                        </p>
                     </div>
 
                     <!-- Correo Electrónico -->

@@ -9,6 +9,9 @@ export interface User {
     role_id: number | null;
     name: string;
     num_doc: string | null;
+    /** Con código de país, solo dígitos. */
+    telefono: string | null;
+    whatsapp_conectado_at: string | null;
     email: string;
     email_verified_at: string | null;
     is_active: boolean;

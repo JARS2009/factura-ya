@@ -10,9 +10,12 @@ use App\Http\Requests\User\UpdateUserRequest;
 use App\Models\User;
 use App\Services\Tenant\TenantPlanService;
 use App\Services\User\UserService;
+use App\Services\WhatsApp\VinculoWhatsAppService;
+use App\Services\WhatsApp\WhatsAppException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -97,6 +100,27 @@ class UserController extends Controller
 
         return redirect()->route('users.index')
             ->with('success', 'Sucursales asignadas correctamente.');
+    }
+
+    /** Escribe al celular del usuario para que confirme el vínculo respondiendo SI. */
+    public function conectarWhatsapp(User $user, VinculoWhatsAppService $whatsapp): RedirectResponse
+    {
+        try {
+            $whatsapp->conectar($user);
+        } catch (ValidationException $e) {
+            return back()->with('error', collect($e->errors())->flatten()->first());
+        } catch (WhatsAppException $e) {
+            return back()->with('error', "No se pudo enviar el mensaje: {$e->getMessage()}");
+        }
+
+        return back()->with('success', 'Le enviamos un WhatsApp: el usuario debe responder SI para terminar de conectar.');
+    }
+
+    public function desconectarWhatsapp(User $user, VinculoWhatsAppService $whatsapp): RedirectResponse
+    {
+        $whatsapp->desconectar($user);
+
+        return back()->with('success', 'WhatsApp desconectado.');
     }
 
     /** Devuelve todas las empresas activas para el formulario de asignación. */

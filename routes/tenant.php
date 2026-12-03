@@ -222,6 +222,11 @@ Route::middleware([
                     ->name('users.restore');
                 Route::post('users/{user}/toggle-activo', [UserController::class, 'toggleActivo'])
                     ->name('users.toggle-activo');
+                Route::post('users/{user}/whatsapp', [UserController::class, 'conectarWhatsapp'])
+                    ->middleware('throttle:10,1')
+                    ->name('users.whatsapp.conectar');
+                Route::delete('users/{user}/whatsapp', [UserController::class, 'desconectarWhatsapp'])
+                    ->name('users.whatsapp.desconectar');
                 Route::post('users/{user}/assign-empresas', [UserController::class, 'assignEmpresas'])
                     ->name('users.assign-empresas');
                 Route::post('users/{user}/assign-sucursales', [UserController::class, 'assignSucursales'])

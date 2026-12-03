@@ -24,6 +24,8 @@ use Laravel\Fortify\TwoFactorAuthenticatable;
  * @property int|null $role_id
  * @property string $name
  * @property string|null $num_doc
+ * @property string|null $telefono Con código de país, solo dígitos.
+ * @property Carbon|null $whatsapp_conectado_at
  * @property string $email
  * @property Carbon|null $email_verified_at
  * @property string $password
@@ -36,7 +38,7 @@ use Laravel\Fortify\TwoFactorAuthenticatable;
  * @property Carbon|null $updated_at
  * @property Carbon|null $deleted_at
  */
-#[Fillable(['role_id', 'name', 'num_doc', 'email', 'password', 'is_active'])]
+#[Fillable(['role_id', 'name', 'num_doc', 'telefono', 'email', 'password', 'is_active'])]
 #[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token'])]
 class User extends Authenticatable implements PasskeyUser
 {
@@ -54,6 +56,7 @@ class User extends Authenticatable implements PasskeyUser
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'two_factor_confirmed_at' => 'datetime',
+            'whatsapp_conectado_at' => 'datetime',
             'is_active' => 'boolean',
         ];
     }

@@ -24,7 +24,9 @@ class PlatformSetting extends Model
 
     public const APIPERU_TOKEN = 'apiperu_token';
 
-    public const CLAVES = [self::FACTURALO_TOKEN, self::APIPERU_TOKEN];
+    public const WHATSAPP_TOKEN = 'whatsapp_token';
+
+    public const CLAVES = [self::FACTURALO_TOKEN, self::APIPERU_TOKEN, self::WHATSAPP_TOKEN];
 
     protected $primaryKey = 'key';
 

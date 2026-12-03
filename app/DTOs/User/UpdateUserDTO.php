@@ -9,6 +9,7 @@ final readonly class UpdateUserDTO
         public string $name,
         public string $email,
         public ?string $num_doc = null,
+        public ?string $telefono = null,
         public ?string $password = null,
         public bool $is_active = true,
     ) {}
@@ -21,6 +22,7 @@ final readonly class UpdateUserDTO
             name: $data['name'],
             email: $data['email'],
             num_doc: $data['num_doc'] ?? null,
+            telefono: $data['telefono'] ?? null,
             password: isset($data['password']) && $data['password'] !== '' ? $data['password'] : null,
             is_active: (bool) ($data['is_active'] ?? true),
         );

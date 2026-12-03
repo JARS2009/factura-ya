@@ -1,6 +1,13 @@
 <script setup lang="ts">
 import { Head, router, useForm } from '@inertiajs/vue3';
-import { CloudCog, Loader2Icon, Save, SearchCheck, Trash2 } from '@lucide/vue';
+import {
+    CloudCog,
+    Loader2Icon,
+    MessageCircle,
+    Save,
+    SearchCheck,
+    Trash2,
+} from '@lucide/vue';
 import { ref } from 'vue';
 import InputError from '@/components/InputError.vue';
 import ConfirmDialog from '@/components/shared/ConfirmDialog.vue';
@@ -16,7 +23,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 
-type Clave = 'facturalo_user_token' | 'apiperu_token';
+type Clave = 'facturalo_user_token' | 'apiperu_token' | 'whatsapp_token';
 
 interface EstadoToken {
     origen: 'panel' | 'entorno' | null;
@@ -54,11 +61,23 @@ const servicios = [
         enlace: 'https://apiperu.dev',
         textoEnlace: 'Ir a ApiPeru',
     },
+    {
+        clave: 'whatsapp_token',
+        titulo: 'WhatsApp',
+        detalle:
+            'Clave de la API del servicio de WhatsApp. Con ella se envían los comprobantes y se verifican los mensajes que llegan para emitir por WhatsApp.',
+        etiqueta: 'Clave de la API',
+        ejemplo: 'wa_...',
+        icono: MessageCircle,
+        enlace: '/admin/ia',
+        textoEnlace: 'Claves de IA para entender los mensajes',
+    },
 ] as const;
 
 const form = useForm<Record<Clave, string>>({
     facturalo_user_token: '',
     apiperu_token: '',
+    whatsapp_token: '',
 });
 
 const claveAQuitar = ref<Clave | null>(null);

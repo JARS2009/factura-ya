@@ -48,4 +48,12 @@ return [
         'user_token' => env('FACTURALO_USER_TOKEN'),
     ],
 
+    // Servicio de WhatsApp (un número para toda la plataforma). Su clave firma también los
+    // mensajes que llegan al webhook. Se guarda en el panel central; el .env es el respaldo.
+    'whatsapp' => [
+        'url' => env('WHATSAPP_URL', 'http://whatsapp:3000'),
+        'token' => env('WHATSAPP_TOKEN'),
+        'timeout' => (int) env('WHATSAPP_TIMEOUT', 90),
+    ],
+
 ];

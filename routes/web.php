@@ -1,8 +1,10 @@
 <?php
 
+use App\Http\Controllers\Admin\IaApiKeyController;
 use App\Http\Controllers\Admin\PlatformSettingController;
 use App\Http\Controllers\Admin\TenantController;
 use App\Http\Controllers\Admin\TenantUserController;
+use App\Http\Controllers\WhatsApp\WhatsAppWebhookController;
 use App\Models\PlatformSetting;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -41,11 +43,25 @@ Route::domain($adminDomain)->group(function (): void {
         Route::delete('configuracion/{clave}', [PlatformSettingController::class, 'destroy'])
             ->whereIn('clave', PlatformSetting::CLAVES)
             ->name('configuracion.destroy');
+
+        // Claves de IA (Gemini y compatibles con OpenAI) para todos los clientes.
+        Route::get('ia', [IaApiKeyController::class, 'index'])->name('ia.index');
+        Route::post('ia/modelos', [IaApiKeyController::class, 'modelos'])->middleware('throttle:30,1')->name('ia.modelos');
+        Route::post('ia/claves', [IaApiKeyController::class, 'store'])->name('ia.claves.store');
+        Route::put('ia/claves/{clave}', [IaApiKeyController::class, 'update'])->name('ia.claves.update');
+        Route::delete('ia/claves/{clave}', [IaApiKeyController::class, 'destroy'])->name('ia.claves.destroy');
+        Route::post('ia/claves/{clave}/probar', [IaApiKeyController::class, 'probar'])->middleware('throttle:20,1')->name('ia.claves.probar');
+        Route::post('ia/claves/{clave}/reactivar', [IaApiKeyController::class, 'reactivar'])->name('ia.claves.reactivar');
     });
 });
 
 Route::domain($centralDomain)->group(function () use ($adminDomain): void {
     Route::get('/', fn () => Inertia::render('Welcome'))->name('landing');
+
+    // Mensajes del servicio de WhatsApp: sin sesión, se valida con la firma HMAC.
+    Route::post('webhooks/whatsapp', WhatsAppWebhookController::class)
+        ->middleware('throttle:240,1')
+        ->name('webhooks.whatsapp');
 
     // El panel vive en el subdominio admin.
     Route::get('login', function (Request $request) use ($adminDomain) {
